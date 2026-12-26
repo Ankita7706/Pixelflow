@@ -44,12 +44,13 @@ export const PomodoroTimer: React.FC<PomodoroTimerProps> = ({
   const [secondsLeft, setSecondsLeft] = useState(25 * 60);
   const [running, setRunning] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(true);
-  const [category, setCategory] = useState<TaskCategory>('EXAMS');
+  const [category, setCategory] = useState<TaskCategory>('GENERAL');
   const [taskTitle, setTaskTitle] = useState('');
 
   const day = state.selectedDay || 1;
   const todayTasks = state.tasksByDay[day] || [];
   const categories = getAllCategories(state);
+  const selectableCategories = categories.length > 0 ? categories : ['GENERAL'];
 
   const getDurationForMode = (m: TimerMode, p: '25/5' | '50/10') => {
     if (m === 'WORK') return p === '50/10' ? 50 : 25;
@@ -236,10 +237,10 @@ export const PomodoroTimer: React.FC<PomodoroTimerProps> = ({
               </label>
               <select
                 className="brutal-select"
-                value={category}
+                value={selectableCategories.includes(category) ? category : selectableCategories[0]}
                 onChange={(e) => setCategory(e.target.value as TaskCategory)}
               >
-                {categories.map((c) => (
+                {selectableCategories.map((c) => (
                   <option key={c} value={c}>
                     {c}
                   </option>

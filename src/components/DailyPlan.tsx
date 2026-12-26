@@ -63,7 +63,7 @@ export const DailyPlan: React.FC<DailyPlanProps> = ({
   const [unfinishedOnly, setUnfinishedOnly] = useState(false);
 
   const [newTitle, setNewTitle] = useState('');
-  const [newCategory, setNewCategory] = useState<TaskCategory>(categories[0] || 'EXAMS');
+  const [newCategory, setNewCategory] = useState<TaskCategory>(categories[0] || 'GENERAL');
   const [newPlanned, setNewPlanned] = useState(45);
   const [newCatInput, setNewCatInput] = useState('');
 
@@ -412,14 +412,18 @@ export const DailyPlan: React.FC<DailyPlanProps> = ({
               </label>
               <select
                 className="brutal-select"
-                value={newCategory}
+                value={categories.includes(newCategory) ? newCategory : categories[0] || 'GENERAL'}
                 onChange={(e) => setNewCategory(e.target.value as TaskCategory)}
               >
-                {categories.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
+                {categories.length === 0 ? (
+                  <option value="GENERAL">GENERAL</option>
+                ) : (
+                  categories.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))
+                )}
               </select>
             </div>
             <div style={{ width: 140 }}>

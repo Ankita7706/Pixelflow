@@ -122,6 +122,10 @@ export async function loadAppStateFromDb(): Promise<AppState> {
             key: 'customCategories',
             value: JSON.stringify(seedState?.customCategories || []),
           },
+          {
+            key: 'customScheduleBlocks',
+            value: JSON.stringify(seedState?.customScheduleBlocks || []),
+          },
         ]);
         await db.tasks.bulkPut(initialTasks);
         await db.milestones.bulkPut(initialMilestones);
@@ -181,6 +185,17 @@ export async function loadAppStateFromDb(): Promise<AppState> {
     customCategories = [];
   }
 
+  let customScheduleBlocks = [] as AppState['customScheduleBlocks'];
+  try {
+    const rawBlocks = metaMap.get('customScheduleBlocks');
+    if (typeof rawBlocks === 'string') {
+      const parsed = JSON.parse(rawBlocks);
+      if (Array.isArray(parsed)) customScheduleBlocks = parsed;
+    }
+  } catch {
+    customScheduleBlocks = [];
+  }
+
   const currentMonth = Math.max(1, Number(metaMap.get('currentMonth') || 1));
 
   const scheduleDoneByDay: Record<number, Record<string, boolean>> = {};
@@ -203,6 +218,7 @@ export async function loadAppStateFromDb(): Promise<AppState> {
     currentMonth,
     examMode: Boolean(metaMap.get('examMode') || false),
     customCategories,
+    customScheduleBlocks,
     tasksByDay: groupTasksByDay(taskRows, currentMonth),
     scheduleDoneByDay,
     reflectionsByDay,
@@ -297,6 +313,10 @@ export async function dbReplaceAllState(state: AppState): Promise<void> {
         {
           key: 'customCategories',
           value: JSON.stringify(state.customCategories || []),
+        },
+        {
+          key: 'customScheduleBlocks',
+          value: JSON.stringify(state.customScheduleBlocks || []),
         },
       ]);
 

@@ -90,12 +90,16 @@ export const Analytics: React.FC<AnalyticsProps> = ({ state, onToggleMilestone }
   const totalCompletedAll = categoryCounts.reduce((a, b) => a + b, 0);
 
   const paletteColors = ['#ffcc70', '#ff9c7d', '#7de2b8', '#dfc2ee', '#b5d8ff', '#f7b2e6'];
+  const displayCats = categories.length > 0 ? categories : ['NO CATEGORIES'];
   const categoryPieData = {
-    labels: categories,
+    labels: displayCats,
     datasets: [
       {
-        data: totalCompletedAll === 0 ? categories.map(() => 1) : categoryCounts,
-        backgroundColor: categories.map((_, i) => paletteColors[i % paletteColors.length]),
+        data:
+          categories.length === 0 || totalCompletedAll === 0
+            ? displayCats.map(() => 1)
+            : categoryCounts,
+        backgroundColor: displayCats.map((_, i) => paletteColors[i % paletteColors.length]),
         borderColor: '#4a3b52',
         borderWidth: 3,
       },

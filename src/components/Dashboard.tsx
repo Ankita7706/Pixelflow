@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react';
-import { DAILY_TIMETABLE } from '../data/studyPlan';
 import { AppState, NavTab, TaskCategory } from '../types';
 import {
   calculateStreak,
@@ -28,16 +27,18 @@ interface DashboardProps {
   onAddCustomTask: (day: number, title: string, category: TaskCategory, plannedMinutes: number) => void;
   onDeleteTask: (day: number, taskId: string) => void;
   onToggleScheduleBlock: (day: number, blockId: string) => void;
+  onAddScheduleBlock: (startTime: string, endTime: string, label: string) => void;
+  onDeleteScheduleBlock: (blockId: string) => void;
   onToggleExamMode: () => void;
   onNavigate: (tab: NavTab) => void;
   onSelectDay: (day: number) => void;
 }
 
-const SUBJECT_META: { cat: TaskCategory; color: string }[] = [
-  { cat: 'EXAMS', color: 'var(--accent-peach)' },
-  { cat: 'CYBERSECURITY', color: 'var(--shadow-coral)' },
-  { cat: 'DSA', color: 'var(--accent-mint)' },
-  { cat: 'FLASK', color: 'var(--bg-lavender)' },
+const METER_COLORS = [
+  'var(--accent-peach)',
+  'var(--shadow-coral)',
+  'var(--accent-mint)',
+  'var(--bg-lavender)',
 ];
 
 export const Dashboard: React.FC<DashboardProps> = ({
@@ -46,14 +47,20 @@ export const Dashboard: React.FC<DashboardProps> = ({
   onAddCustomTask,
   onDeleteTask,
   onToggleScheduleBlock,
+  onAddScheduleBlock,
+  onDeleteScheduleBlock,
   onToggleExamMode,
   onNavigate,
   onSelectDay,
 }) => {
   const categories = getAllCategories(state);
   const [newTaskTitle, setNewTaskTitle] = useState('');
-  const [newTaskCategory, setNewTaskCategory] = useState<TaskCategory>(categories[0] || 'EXAMS');
+  const [newTaskCategory, setNewTaskCategory] = useState<TaskCategory>(categories[0] || 'GENERAL');
   const [newTaskMinutes, setNewTaskMinutes] = useState(45);
+
+  const [schedStart, setSchedStart] = useState('09:00');
+  const [schedEnd, setSchedEnd] = useState('10:00');
+  const [schedLabel, setSchedLabel] = useState('');
   const [nowMinutes, setNowMinutes] = useState(() => {
     const d = new Date();
     return d.getHours() * 60 + d.getMinutes();
@@ -77,11 +84,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const streak = calculateStreak(state);
   const scheduleDone = state.scheduleDoneByDay[currentDay] || {};
 
-  // Visual 30-day subject progress meters
-  const subjectStats = SUBJECT_META.map(({ cat, color }) => {
+  // Visual subject progress meters for user-created categories
+  const maxDay = Math.max(30, (state.currentMonth || 1) * 30);
+  const subjectStats = categories.map((cat, idx) => {
     let done = 0;
     let sum = 0;
-    for (let d = 1; d <= 30; d++) {
+    for (let d = 1; d <= maxDay; d++) {
       for (const t of state.tasksByDay[d] || []) {
         if (t.category === cat) {
           sum++;
@@ -89,7 +97,13 @@ export const Dashboard: React.FC<DashboardProps> = ({
         }
       }
     }
-    return { cat, color, done, sum, pct: sum > 0 ? Math.round((done / sum) * 100) : 0 };
+    return {
+      cat,
+      color: METER_COLORS[idx % METER_COLORS.length],
+      done,
+      sum,
+      pct: sum > 0 ? Math.round((done / sum) * 100) : 0,
+    };
   });
 
   return (
@@ -235,23 +249,25 @@ export const Dashboard: React.FC<DashboardProps> = ({
           <div className="pixel-progress-fill" style={{ width: `${pct}%` }} />
         </div>
 
-        {/* 30-Day Subject Visual Meters */}
-        <div className="grid-4" style={{ marginTop: 14, gap: 12 }}>
-          {subjectStats.map((s) => (
-            <div key={s.cat} className="brutal-panel" style={{ padding: 10 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
-                <span className={`cat-badge cat-${s.cat}`}>{s.cat}</span>
-                <strong>{s.pct}%</strong>
+        {/* Category Visual Meters (if any categories added) */}
+        {subjectStats.length > 0 && (
+          <div className="grid-4" style={{ marginTop: 14, gap: 12 }}>
+            {subjectStats.map((s) => (
+              <div key={s.cat} className="brutal-panel" style={{ padding: 10 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
+                  <span className={`cat-badge cat-${s.cat}`}>{s.cat}</span>
+                  <strong>{s.pct}%</strong>
+                </div>
+                <div className="mini-bar-track">
+                  <div
+                    className="mini-bar-fill"
+                    style={{ width: `${s.pct}%`, backgroundColor: s.color }}
+                  />
+                </div>
               </div>
-              <div className="mini-bar-track">
-                <div
-                  className="mini-bar-fill"
-                  style={{ width: `${s.pct}%`, backgroundColor: s.color }}
-                />
-              </div>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        )}
       </section>
 
       {/* Visual Schedule & Quick Missions */}
@@ -267,71 +283,139 @@ export const Dashboard: React.FC<DashboardProps> = ({
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {DAILY_TIMETABLE.map((block) => {
-              const isCurrent =
-                nowMinutes >= block.startMinutes && nowMinutes <= block.endMinutes;
-              const isDone = Boolean(scheduleDone[block.id]);
+            {state.customScheduleBlocks.length === 0 ? (
+              <div className="brutal-panel" style={{ padding: 14, textAlign: 'center' }}>
+                No schedule blocks yet. Add your own time blocks below!
+              </div>
+            ) : (
+              state.customScheduleBlocks.map((block) => {
+                const isCurrent =
+                  nowMinutes >= block.startMinutes && nowMinutes <= block.endMinutes;
+                const isDone = Boolean(scheduleDone[block.id]);
 
-              return (
-                <div
-                  key={block.id}
-                  onClick={() => onToggleScheduleBlock(currentDay, block.id)}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 10,
-                    padding: '8px 10px',
-                    border: isCurrent ? '4px solid var(--ink)' : '2px solid var(--ink)',
-                    backgroundColor: isDone
-                      ? 'var(--accent-mint)'
-                      : isCurrent
-                      ? 'var(--accent-peach)'
-                      : 'var(--bg-white)',
-                    boxShadow: isCurrent ? '5px 5px 0 var(--ink)' : '3px 3px 0 var(--ink)',
-                    cursor: 'pointer',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <PixelCheckBoxIcon size={18} checked={isDone} />
-                    <span
-                      style={{
-                        background: 'var(--ink)',
-                        color: 'var(--bg-white)',
-                        padding: '1px 6px',
-                        fontSize: 17,
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {block.timeRange}
-                    </span>
-                    <span
-                      style={{
-                        textDecoration: isDone ? 'line-through' : 'none',
-                        fontSize: 19,
-                        fontWeight: isCurrent ? 'bold' : 'normal',
-                      }}
-                    >
-                      {block.label}
-                    </span>
+                return (
+                  <div
+                    key={block.id}
+                    onClick={() => onToggleScheduleBlock(currentDay, block.id)}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 10,
+                      padding: '8px 10px',
+                      border: isCurrent ? '4px solid var(--ink)' : '2px solid var(--ink)',
+                      backgroundColor: isDone
+                        ? 'var(--accent-mint)'
+                        : isCurrent
+                        ? 'var(--accent-peach)'
+                        : 'var(--bg-white)',
+                      boxShadow: isCurrent ? '5px 5px 0 var(--ink)' : '3px 3px 0 var(--ink)',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                      <PixelCheckBoxIcon size={18} checked={isDone} />
+                      <span
+                        style={{
+                          background: 'var(--ink)',
+                          color: 'var(--bg-white)',
+                          padding: '1px 6px',
+                          fontSize: 17,
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {block.timeRange}
+                      </span>
+                      <span
+                        style={{
+                          textDecoration: isDone ? 'line-through' : 'none',
+                          fontSize: 19,
+                          fontWeight: isCurrent ? 'bold' : 'normal',
+                        }}
+                      >
+                        {block.label}
+                      </span>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      {isCurrent && (
+                        <span
+                          className="font-pixel"
+                          style={{
+                            fontSize: 8,
+                            background: 'var(--shadow-coral)',
+                            border: '2px solid var(--ink)',
+                            padding: '2px 5px',
+                          }}
+                        >
+                          NOW
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        className="brutal-btn brutal-btn-coral"
+                        style={{ padding: '3px 6px' }}
+                        title="Delete schedule block"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onDeleteScheduleBlock(block.id);
+                        }}
+                      >
+                        <PixelTrashIcon size={14} />
+                      </button>
+                    </div>
                   </div>
-                  {isCurrent && (
-                    <span
-                      className="font-pixel"
-                      style={{
-                        fontSize: 8,
-                        background: 'var(--shadow-coral)',
-                        border: '2px solid var(--ink)',
-                        padding: '2px 5px',
-                      }}
-                    >
-                      NOW
-                    </span>
-                  )}
-                </div>
-              );
-            })}
+                );
+              })
+            )}
           </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!schedLabel.trim()) return;
+              onAddScheduleBlock(schedStart, schedEnd, schedLabel.trim());
+              setSchedLabel('');
+            }}
+            style={{
+              marginTop: 14,
+              paddingTop: 12,
+              borderTop: '2px dashed var(--ink)',
+              display: 'flex',
+              flexWrap: 'wrap',
+              gap: 8,
+              alignItems: 'center',
+            }}
+          >
+            <input
+              type="time"
+              className="brutal-input"
+              style={{ width: 'auto' }}
+              value={schedStart}
+              onChange={(e) => setSchedStart(e.target.value)}
+              required
+            />
+            <input
+              type="time"
+              className="brutal-input"
+              style={{ width: 'auto' }}
+              value={schedEnd}
+              onChange={(e) => setSchedEnd(e.target.value)}
+              required
+            />
+            <input
+              type="text"
+              className="brutal-input"
+              style={{ flex: 1, minWidth: 130 }}
+              placeholder="Block name..."
+              value={schedLabel}
+              onChange={(e) => setSchedLabel(e.target.value)}
+              required
+            />
+            <button type="submit" className="brutal-btn brutal-btn-mint" style={{ padding: '7px 12px' }}>
+              <PixelPlusIcon size={16} />
+              ADD
+            </button>
+          </form>
         </div>
 
         <div className="brutal-card">
@@ -439,14 +523,18 @@ export const Dashboard: React.FC<DashboardProps> = ({
             <select
               className="brutal-select"
               style={{ width: 'auto', minWidth: 110 }}
-              value={newTaskCategory}
+              value={categories.includes(newTaskCategory) ? newTaskCategory : categories[0] || 'GENERAL'}
               onChange={(e) => setNewTaskCategory(e.target.value)}
             >
-              {categories.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
+              {categories.length === 0 ? (
+                <option value="GENERAL">GENERAL</option>
+              ) : (
+                categories.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))
+              )}
             </select>
             <input
               type="number"

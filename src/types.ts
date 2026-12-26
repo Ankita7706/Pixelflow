@@ -1,6 +1,6 @@
 export type TaskCategory = string;
 
-export const DEFAULT_CATEGORIES: string[] = ['EXAMS', 'CYBERSECURITY', 'DSA', 'FLASK'];
+export const DEFAULT_CATEGORIES: string[] = [];
 
 export const OWNER_EMAIL = 'ankitadutta7706@gmail.com';
 
@@ -78,6 +78,7 @@ export interface AppState {
   currentMonth: number; // 1, 2, 3...
   examMode: boolean;
   customCategories: string[];
+  customScheduleBlocks: TimetableBlock[];
   tasksByDay: Record<number, StudyTask[]>;
   scheduleDoneByDay: Record<number, Record<string, boolean>>;
   reflectionsByDay: Record<number, DailyReflection>;

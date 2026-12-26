@@ -418,6 +418,47 @@ export function App() {
     [runCloudOp]
   );
 
+  const handleAddScheduleBlock = useCallback(
+    (startTime: string, endTime: string, label: string) => {
+      const [sh, sm] = startTime.split(':').map(Number);
+      const [eh, em] = endTime.split(':').map(Number);
+      const startMinutes = (sh || 0) * 60 + (sm || 0);
+      const endMinutes = (eh || 0) * 60 + (em || 0);
+      const newBlock = {
+        id: `sched-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        timeRange: `${startTime}-${endTime}`,
+        startMinutes,
+        endMinutes,
+        label,
+      };
+      setState((prev) => {
+        if (!prev) return prev;
+        const nextBlocks = [...prev.customScheduleBlocks, newBlock].sort(
+          (a, b) => a.startMinutes - b.startMinutes
+        );
+        void dbSetMeta('customScheduleBlocks', JSON.stringify(nextBlocks));
+        const next = { ...prev, customScheduleBlocks: nextBlocks };
+        void runCloudOp((uid) => sbUpsertSettings(uid, next));
+        return next;
+      });
+    },
+    [runCloudOp]
+  );
+
+  const handleDeleteScheduleBlock = useCallback(
+    (blockId: string) => {
+      setState((prev) => {
+        if (!prev) return prev;
+        const nextBlocks = prev.customScheduleBlocks.filter((b) => b.id !== blockId);
+        void dbSetMeta('customScheduleBlocks', JSON.stringify(nextBlocks));
+        const next = { ...prev, customScheduleBlocks: nextBlocks };
+        void runCloudOp((uid) => sbUpsertSettings(uid, next));
+        return next;
+      });
+    },
+    [runCloudOp]
+  );
+
   const handleToggleExamMode = useCallback(() => {
     setState((prev) => {
       if (!prev) return prev;
@@ -700,6 +741,8 @@ export function App() {
             onAddCustomTask={handleAddCustomTask}
             onDeleteTask={handleDeleteTask}
             onToggleScheduleBlock={handleToggleScheduleBlock}
+            onAddScheduleBlock={handleAddScheduleBlock}
+            onDeleteScheduleBlock={handleDeleteScheduleBlock}
             onToggleExamMode={handleToggleExamMode}
             onNavigate={setActiveTab}
             onSelectDay={handleSelectDay}

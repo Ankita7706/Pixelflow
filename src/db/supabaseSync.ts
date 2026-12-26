@@ -138,6 +138,9 @@ export async function fetchSupabaseState(userId: string): Promise<AppState | nul
   const customCategories = Array.isArray(settingsRes.data?.custom_categories)
     ? (settingsRes.data.custom_categories as string[])
     : [];
+  const customScheduleBlocks = Array.isArray(settingsRes.data?.custom_schedule_blocks)
+    ? (settingsRes.data.custom_schedule_blocks as AppState['customScheduleBlocks'])
+    : [];
 
   return {
     planStartDate: settingsRes.data?.plan_start_date || getTodayISO(),
@@ -145,6 +148,7 @@ export async function fetchSupabaseState(userId: string): Promise<AppState | nul
     currentMonth,
     examMode: Boolean(settingsRes.data?.exam_mode),
     customCategories,
+    customScheduleBlocks,
     tasksByDay: groupTasksByDay(tasks, currentMonth),
     scheduleDoneByDay,
     reflectionsByDay,
@@ -188,6 +192,7 @@ export async function pushFullStateToSupabase(userId: string, state: AppState): 
     current_month: state.currentMonth || 1,
     exam_mode: state.examMode,
     custom_categories: state.customCategories || [],
+    custom_schedule_blocks: state.customScheduleBlocks || [],
     updated_at: new Date().toISOString(),
   });
   if (settingsRes.error) throw new Error(settingsRes.error.message);
@@ -333,6 +338,7 @@ export async function sbUpsertSettings(userId: string, state: AppState): Promise
     current_month: state.currentMonth || 1,
     exam_mode: state.examMode,
     custom_categories: state.customCategories || [],
+    custom_schedule_blocks: state.customScheduleBlocks || [],
     updated_at: new Date().toISOString(),
   });
   if (error) throw new Error(error.message);

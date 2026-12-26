@@ -38,6 +38,7 @@ export function createDefaultState(): AppState {
     currentMonth: 1,
     examMode: false,
     customCategories: [],
+    customScheduleBlocks: [],
     tasksByDay,
     scheduleDoneByDay: {},
     reflectionsByDay: {},
@@ -48,23 +49,7 @@ export function createDefaultState(): AppState {
 }
 
 export function createFlexibleEmptyState(): AppState {
-  const tasksByDay: Record<number, StudyTask[]> = {};
-  for (let d = 1; d <= 30; d++) {
-    tasksByDay[d] = [];
-  }
-  return {
-    planStartDate: getTodayISO(),
-    selectedDay: 1,
-    currentMonth: 1,
-    examMode: false,
-    customCategories: [],
-    tasksByDay,
-    scheduleDoneByDay: {},
-    reflectionsByDay: {},
-    distractions: [],
-    pomodoroSessions: [],
-    milestones: [],
-  };
+  return createDefaultState();
 }
 
 export function loadState(): AppState {
@@ -79,6 +64,9 @@ export function loadState(): AppState {
       currentMonth: parsed.currentMonth && parsed.currentMonth >= 1 ? parsed.currentMonth : 1,
       examMode: Boolean(parsed.examMode),
       customCategories: Array.isArray(parsed.customCategories) ? parsed.customCategories : [],
+      customScheduleBlocks: Array.isArray(parsed.customScheduleBlocks)
+        ? parsed.customScheduleBlocks
+        : [],
       tasksByDay: parsed.tasksByDay ? { ...def.tasksByDay, ...parsed.tasksByDay } : def.tasksByDay,
       scheduleDoneByDay: parsed.scheduleDoneByDay || {},
       reflectionsByDay: parsed.reflectionsByDay || {},
