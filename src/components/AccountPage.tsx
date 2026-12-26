@@ -52,7 +52,14 @@ export const AccountPage: React.FC<AccountPageProps> = ({
         );
       }
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Authentication failed.');
+      const msg = err instanceof Error ? err.message : 'Authentication failed.';
+      if (msg.toLowerCase().includes('rate limit')) {
+        setErrorMsg(
+          'Email rate limit exceeded (Supabase free tier sends ~2-4 emails/hour). Wait a few minutes, or turn OFF "Confirm email" in Supabase Dashboard -> Authentication -> Providers -> Email for instant sign-up.'
+        );
+      } else {
+        setErrorMsg(msg);
+      }
     } finally {
       setLoading(false);
     }
