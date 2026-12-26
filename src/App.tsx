@@ -43,6 +43,7 @@ import {
   DailyReflection,
   DistractionEntry,
   NavTab,
+  OWNER_EMAIL,
   PomodoroSession,
   StudyTask,
   TaskCategory,
@@ -105,12 +106,16 @@ export function App() {
       } = await supabase.auth.getSession();
 
       if (!active) return;
-      if (session?.user) {
+          if (session?.user) {
         setUser(session.user);
         if (navigator.onLine) {
           setSyncing(true);
           try {
-            const { state: synced } = await syncOrMigrateOnLogin(session.user.id, localState);
+            const { state: synced } = await syncOrMigrateOnLogin(
+              session.user.id,
+              session.user.email,
+              localState
+            );
             if (active) setState(synced);
           } catch (err) {
             if (active) {
@@ -142,7 +147,11 @@ export function App() {
         setSyncError(null);
         try {
           const currentLocal = stateRef.current ?? (await loadAppStateFromDb());
-          const { state: synced } = await syncOrMigrateOnLogin(nextUser.id, currentLocal);
+          const { state: synced } = await syncOrMigrateOnLogin(
+            nextUser.id,
+            nextUser.email,
+            currentLocal
+          );
           if (active) setState(synced);
         } catch (err) {
           if (active) {
@@ -177,7 +186,7 @@ export function App() {
 
   const handleSelectDay = useCallback(
     (day: number) => {
-      const clamped = Math.max(1, Math.min(30, day));
+      const clamped = Math.max(1, day);
       void dbSetMeta('selectedDay', clamped);
       setState((prev) => {
         if (!prev) return prev;
@@ -188,6 +197,45 @@ export function App() {
     },
     [runCloudOp]
   );
+
+  const handleAddCategory = useCallback(
+    (category: string) => {
+      const cleaned = category.trim().toUpperCase();
+      if (!cleaned) return;
+      setState((prev) => {
+        if (!prev) return prev;
+        if (prev.customCategories.includes(cleaned)) return prev;
+        const nextCats = [...prev.customCategories, cleaned];
+        void dbSetMeta('customCategories', JSON.stringify(nextCats));
+        const next = { ...prev, customCategories: nextCats };
+        void runCloudOp((uid) => sbUpsertSettings(uid, next));
+        return next;
+      });
+    },
+    [runCloudOp]
+  );
+
+  const handleExtendNextMonth = useCallback(() => {
+    setState((prev) => {
+      if (!prev) return prev;
+      const nextMonth = (prev.currentMonth || 1) + 1;
+      const startDay = (nextMonth - 1) * 30 + 1;
+      const nextTasksByDay = { ...prev.tasksByDay };
+      for (let d = startDay; d < startDay + 30; d++) {
+        if (!nextTasksByDay[d]) nextTasksByDay[d] = [];
+      }
+      void dbSetMeta('currentMonth', nextMonth);
+      void dbSetMeta('selectedDay', startDay);
+      const next: AppState = {
+        ...prev,
+        currentMonth: nextMonth,
+        selectedDay: startDay,
+        tasksByDay: nextTasksByDay,
+      };
+      void runCloudOp((uid) => sbUpsertSettings(uid, next));
+      return next;
+    });
+  }, [runCloudOp]);
 
   const handleSetStartDate = useCallback(
     (iso: string) => {
@@ -564,6 +612,10 @@ export function App() {
     );
   }
 
+  const isFlexibleMode = Boolean(
+    user?.email && user.email.toLowerCase() !== OWNER_EMAIL
+  );
+
   return (
     <>
       <div className="crt-overlay" aria-hidden="true" />
@@ -639,12 +691,15 @@ export function App() {
         {activeTab === 'DAILY PLAN' && (
           <DailyPlan
             state={state}
+            isFlexibleMode={isFlexibleMode}
             onSelectDay={handleSelectDay}
             onSetStartDate={handleSetStartDate}
             onToggleTask={handleToggleTask}
             onUpdateTask={handleUpdateTask}
             onAddCustomTask={handleAddCustomTask}
             onDeleteTask={handleDeleteTask}
+            onAddCategory={handleAddCategory}
+            onExtendNextMonth={handleExtendNextMonth}
             onSaveReflection={handleSaveReflection}
             onAddDistraction={handleAddDistraction}
             onUpdateDistraction={handleUpdateDistraction}
@@ -669,6 +724,7 @@ export function App() {
             state={state}
             onSelectDay={handleSelectDay}
             onNavigate={setActiveTab}
+            onExtendNextMonth={handleExtendNextMonth}
             onExportBackup={handleExportBackup}
             onImportBackup={handleImportBackup}
             onResetAll={handleResetAll}

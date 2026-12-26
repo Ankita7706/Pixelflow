@@ -5,13 +5,16 @@ import {
   formatMinutes,
   getCalendarDateForDay,
   getDayCompletion,
+  getDayInMonth,
   getFocusMinutesForDay,
+  getMonthForDay,
 } from '../utils/storage';
 
 interface HistoryProps {
   state: AppState;
   onSelectDay: (day: number) => void;
   onNavigate: (tab: NavTab) => void;
+  onExtendNextMonth: () => void;
   onExportBackup: () => void;
   onImportBackup: (file: File) => Promise<void>;
   onResetAll: () => void;
@@ -21,14 +24,19 @@ export const History: React.FC<HistoryProps> = ({
   state,
   onSelectDay,
   onNavigate,
+  onExtendNextMonth,
   onExportBackup,
   onImportBackup,
   onResetAll,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [backupMessage, setBackupMessage] = useState<string | null>(null);
-  const days = Array.from({ length: 30 }, (_, i) => i + 1);
-  const savedReflections = days
+  const activeMonth = getMonthForDay(state.selectedDay);
+  const monthStartDay = (activeMonth - 1) * 30 + 1;
+  const maxAvailableDay = Math.max(30, (state.currentMonth || 1) * 30);
+  const days = Array.from({ length: 30 }, (_, i) => monthStartDay + i);
+  const allDays = Array.from({ length: maxAvailableDay }, (_, i) => i + 1);
+  const savedReflections = allDays
     .map((d) => state.reflectionsByDay[d])
     .filter((r) => r && (r.accomplished || r.struggled || r.improve));
 
@@ -116,9 +124,51 @@ export const History: React.FC<HistoryProps> = ({
 
       {/* 30-Day Grid */}
       <section className="brutal-card">
-        <h2 className="font-pixel" style={{ fontSize: 13, margin: '0 0 14px' }}>
-          30-DAY MISSION MATRIX
-        </h2>
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 10,
+            marginBottom: 14,
+          }}
+        >
+          <h2 className="font-pixel" style={{ fontSize: 13, margin: 0 }}>
+            MONTH {activeMonth} — 30-DAY MISSION MATRIX
+          </h2>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {activeMonth > 1 && (
+              <button
+                type="button"
+                className="brutal-btn brutal-btn-ghost"
+                style={{ padding: '4px 10px', fontSize: 17 }}
+                onClick={() => onSelectDay((activeMonth - 2) * 30 + 1)}
+              >
+                &larr; MONTH {activeMonth - 1}
+              </button>
+            )}
+            {activeMonth * 30 < maxAvailableDay ? (
+              <button
+                type="button"
+                className="brutal-btn brutal-btn-ghost"
+                style={{ padding: '4px 10px', fontSize: 17 }}
+                onClick={() => onSelectDay(activeMonth * 30 + 1)}
+              >
+                MONTH {activeMonth + 1} &rarr;
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="brutal-btn brutal-btn-mint"
+                style={{ padding: '4px 10px', fontSize: 17 }}
+                onClick={onExtendNextMonth}
+              >
+                + EXTEND MONTH {activeMonth + 1}
+              </button>
+            )}
+          </div>
+        </div>
         <div
           style={{
             display: 'grid',
@@ -159,7 +209,7 @@ export const History: React.FC<HistoryProps> = ({
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span className="font-pixel" style={{ fontSize: 10 }}>
-                    DAY {d}
+                    DAY {getDayInMonth(d)}
                   </span>
                   {d % 7 === 0 && (
                     <span className="cat-badge cat-EXAMS" style={{ fontSize: 8 }}>

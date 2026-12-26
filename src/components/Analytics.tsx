@@ -11,9 +11,10 @@ import {
   Tooltip,
 } from 'chart.js';
 import { Bar, Doughnut, Line } from 'react-chartjs-2';
-import { AppState, TaskCategory } from '../types';
+import { AppState } from '../types';
 import {
   formatMinutes,
+  getAllCategories,
   getCalendarDateForDay,
   getDayCompletion,
   getFocusMinutesForDay,
@@ -36,10 +37,9 @@ interface AnalyticsProps {
   onToggleMilestone: (id: string) => void;
 }
 
-const CATEGORIES: TaskCategory[] = ['EXAMS', 'CYBERSECURITY', 'DSA', 'FLASK'];
-
 export const Analytics: React.FC<AnalyticsProps> = ({ state, onToggleMilestone }) => {
   const [range, setRange] = useState<'7' | '30'>('7');
+  const categories = getAllCategories(state);
 
   const currentDay = state.selectedDay || 1;
   const daysToShow: number[] =
@@ -77,9 +77,10 @@ export const Analytics: React.FC<AnalyticsProps> = ({ state, onToggleMilestone }
   };
 
   // B. Category-wise Completed Tasks Doughnut
-  const categoryCounts = CATEGORIES.map((cat) => {
+  const maxDay = Math.max(30, (state.currentMonth || 1) * 30);
+  const categoryCounts = categories.map((cat) => {
     let count = 0;
-    for (let d = 1; d <= 30; d++) {
+    for (let d = 1; d <= maxDay; d++) {
       for (const t of state.tasksByDay[d] || []) {
         if (t.category === cat && t.completed) count++;
       }
@@ -88,12 +89,13 @@ export const Analytics: React.FC<AnalyticsProps> = ({ state, onToggleMilestone }
   });
   const totalCompletedAll = categoryCounts.reduce((a, b) => a + b, 0);
 
+  const paletteColors = ['#ffcc70', '#ff9c7d', '#7de2b8', '#dfc2ee', '#b5d8ff', '#f7b2e6'];
   const categoryPieData = {
-    labels: ['Exams', 'Cybersecurity', 'DSA', 'Flask'],
+    labels: categories,
     datasets: [
       {
-        data: totalCompletedAll === 0 ? [1, 1, 1, 1] : categoryCounts,
-        backgroundColor: ['#ffd89b', '#ffb8a1', '#a8e6cf', '#e8d5f2'],
+        data: totalCompletedAll === 0 ? categories.map(() => 1) : categoryCounts,
+        backgroundColor: categories.map((_, i) => paletteColors[i % paletteColors.length]),
         borderColor: '#4a3b52',
         borderWidth: 3,
       },

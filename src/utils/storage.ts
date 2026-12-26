@@ -1,5 +1,5 @@
 import { buildInitialTasksByDay, INITIAL_MILESTONES } from '../data/studyPlan';
-import { AppState, StudyTask } from '../types';
+import { AppState, DEFAULT_CATEGORIES, StudyTask } from '../types';
 
 const STORAGE_KEY = 'pixelflow_flask_v1_state';
 
@@ -11,17 +11,55 @@ export function getTodayISO(): string {
   return `${y}-${m}-${d}`;
 }
 
+export function getMonthForDay(day: number): number {
+  return Math.max(1, Math.ceil(day / 30));
+}
+
+export function getDayInMonth(day: number): number {
+  return ((day - 1) % 30) + 1;
+}
+
+export function getAllCategories(state: AppState): string[] {
+  const seen = new Set<string>(DEFAULT_CATEGORIES);
+  for (const c of state.customCategories || []) {
+    if (c && c.trim()) seen.add(c.trim().toUpperCase());
+  }
+  return Array.from(seen);
+}
+
 export function createDefaultState(): AppState {
   return {
     planStartDate: getTodayISO(),
     selectedDay: 1,
+    currentMonth: 1,
     examMode: false,
+    customCategories: [],
     tasksByDay: buildInitialTasksByDay(),
     scheduleDoneByDay: {},
     reflectionsByDay: {},
     distractions: [],
     pomodoroSessions: [],
     milestones: INITIAL_MILESTONES,
+  };
+}
+
+export function createFlexibleEmptyState(): AppState {
+  const tasksByDay: Record<number, StudyTask[]> = {};
+  for (let d = 1; d <= 30; d++) {
+    tasksByDay[d] = [];
+  }
+  return {
+    planStartDate: getTodayISO(),
+    selectedDay: 1,
+    currentMonth: 1,
+    examMode: false,
+    customCategories: [],
+    tasksByDay,
+    scheduleDoneByDay: {},
+    reflectionsByDay: {},
+    distractions: [],
+    pomodoroSessions: [],
+    milestones: [],
   };
 }
 
@@ -33,14 +71,19 @@ export function loadState(): AppState {
     const def = createDefaultState();
     return {
       planStartDate: parsed.planStartDate || def.planStartDate,
-      selectedDay: parsed.selectedDay && parsed.selectedDay >= 1 && parsed.selectedDay <= 30 ? parsed.selectedDay : 1,
+      selectedDay: parsed.selectedDay && parsed.selectedDay >= 1 ? parsed.selectedDay : 1,
+      currentMonth: parsed.currentMonth && parsed.currentMonth >= 1 ? parsed.currentMonth : 1,
       examMode: Boolean(parsed.examMode),
+      customCategories: Array.isArray(parsed.customCategories) ? parsed.customCategories : [],
       tasksByDay: parsed.tasksByDay ? { ...def.tasksByDay, ...parsed.tasksByDay } : def.tasksByDay,
       scheduleDoneByDay: parsed.scheduleDoneByDay || {},
       reflectionsByDay: parsed.reflectionsByDay || {},
       distractions: Array.isArray(parsed.distractions) ? parsed.distractions : [],
       pomodoroSessions: Array.isArray(parsed.pomodoroSessions) ? parsed.pomodoroSessions : [],
-      milestones: Array.isArray(parsed.milestones) && parsed.milestones.length > 0 ? parsed.milestones : def.milestones,
+      milestones:
+        Array.isArray(parsed.milestones) && parsed.milestones.length > 0
+          ? parsed.milestones
+          : def.milestones,
     };
   } catch {
     return createDefaultState();
@@ -76,13 +119,13 @@ export function formatReadableDate(iso: string): string {
   });
 }
 
-export function getDayForToday(planStartDate: string): number {
+export function getDayForToday(planStartDate: string, maxDays = 30): number {
   const [sy, sm, sd] = planStartDate.split('-').map(Number);
   const start = new Date(sy, (sm || 1) - 1, sd || 1);
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const diffDays = Math.floor((today.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)) + 1;
-  return Math.max(1, Math.min(30, diffDays));
+  return Math.max(1, Math.min(maxDays, diffDays));
 }
 
 export function getDayCompletion(tasks: StudyTask[] = []): {
@@ -112,13 +155,11 @@ export function getFocusMinutesForDay(state: AppState, day: number): number {
 }
 
 export function calculateStreak(state: AppState): number {
-  // Longest consecutive run ending at the latest active day (or current day)
+  const maxDay = Math.max(30, (state.currentMonth || 1) * 30);
   let streak = 0;
-  // Find highest day with any completed task, or check up to 30
-  let anchor = getDayForToday(state.planStartDate);
+  let anchor = getDayForToday(state.planStartDate, maxDay);
   const todayHasCompleted = (state.tasksByDay[anchor] || []).some((t) => t.completed);
   if (!todayHasCompleted && anchor > 1) {
-    // Allow streak up to yesterday if today hasn't started yet
     const prevHas = (state.tasksByDay[anchor - 1] || []).some((t) => t.completed);
     if (prevHas) anchor = anchor - 1;
   }
@@ -130,10 +171,9 @@ export function calculateStreak(state: AppState): number {
       break;
     }
   }
-  // If user checked tasks on later days ahead of start date, also count consecutive days ending at max completed day
   if (streak === 0) {
     let maxCompletedDay = 0;
-    for (let d = 30; d >= 1; d--) {
+    for (let d = maxDay; d >= 1; d--) {
       if ((state.tasksByDay[d] || []).some((t) => t.completed)) {
         maxCompletedDay = d;
         break;

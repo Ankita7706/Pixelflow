@@ -1,15 +1,16 @@
-import { buildInitialTasksByDay, INITIAL_MILESTONES } from '../data/studyPlan';
 import { supabase } from '../lib/supabase';
 import {
   AppState,
   DailyReflection,
   DistractionEntry,
   MilestoneItem,
+  OWNER_EMAIL,
   PomodoroSession,
   StudyTask,
   TaskCategory,
 } from '../types';
 import {
+  createFlexibleEmptyState,
   getCalendarDateForDay,
   getDayCompletion,
   getFocusMinutesForDay,
@@ -17,9 +18,13 @@ import {
 } from '../utils/storage';
 import { dbReplaceAllState } from './pixelflowDb';
 
-function groupTasksByDay(rows: StudyTask[]): Record<number, StudyTask[]> {
+function groupTasksByDay(rows: StudyTask[], currentMonth = 1): Record<number, StudyTask[]> {
+  let maxDay = Math.max(30, currentMonth * 30);
+  for (const t of rows) {
+    if (t.day > maxDay) maxDay = Math.ceil(t.day / 30) * 30;
+  }
   const grouped: Record<number, StudyTask[]> = {};
-  for (let d = 1; d <= 30; d++) grouped[d] = [];
+  for (let d = 1; d <= maxDay; d++) grouped[d] = [];
   for (const t of rows) {
     if (!grouped[t.day]) grouped[t.day] = [];
     grouped[t.day].push(t);
@@ -71,7 +76,6 @@ export async function fetchSupabaseState(userId: string): Promise<AppState | nul
 
   const taskRows = tasksRes.data || [];
   if (!settingsRes.data && taskRows.length === 0) {
-    // Cloud account has no data yet -> caller should migrate local IndexedDB state
     return null;
   }
 
@@ -131,28 +135,30 @@ export async function fetchSupabaseState(userId: string): Promise<AppState | nul
     completed: Boolean(m.completed),
   }));
 
-  const fallbackTasks = buildInitialTasksByDay();
-  const grouped = groupTasksByDay(tasks);
-  for (let d = 1; d <= 30; d++) {
-    if (grouped[d].length === 0) grouped[d] = fallbackTasks[d];
-  }
+  const currentMonth = Math.max(1, Number(settingsRes.data?.current_month || 1));
+  const customCategories = Array.isArray(settingsRes.data?.custom_categories)
+    ? (settingsRes.data.custom_categories as string[])
+    : [];
 
   return {
     planStartDate: settingsRes.data?.plan_start_date || getTodayISO(),
-    selectedDay: settingsRes.data?.selected_day || 1,
+    selectedDay: Math.max(1, Number(settingsRes.data?.selected_day || 1)),
+    currentMonth,
     examMode: Boolean(settingsRes.data?.exam_mode),
-    tasksByDay: grouped,
+    customCategories,
+    tasksByDay: groupTasksByDay(tasks, currentMonth),
     scheduleDoneByDay,
     reflectionsByDay,
     distractions,
     pomodoroSessions,
-    milestones: milestones.length > 0 ? milestones : INITIAL_MILESTONES,
+    milestones,
   };
 }
 
 function buildStudyHistoryRows(userId: string, state: AppState) {
+  const maxDay = Math.max(30, (state.currentMonth || 1) * 30);
   const rows = [];
-  for (let d = 1; d <= 30; d++) {
+  for (let d = 1; d <= maxDay; d++) {
     const { completed, total, pct } = getDayCompletion(state.tasksByDay[d] || []);
     const focusMins = getFocusMinutesForDay(state, d);
     const distMins = state.distractions
@@ -180,7 +186,9 @@ export async function pushFullStateToSupabase(userId: string, state: AppState): 
     user_id: userId,
     plan_start_date: state.planStartDate,
     selected_day: state.selectedDay,
+    current_month: state.currentMonth || 1,
     exam_mode: state.examMode,
+    custom_categories: state.customCategories || [],
     updated_at: new Date().toISOString(),
   });
   if (settingsRes.error) throw new Error(settingsRes.error.message);
@@ -286,18 +294,23 @@ export async function pushFullStateToSupabase(userId: string, state: AppState): 
 }
 
 /**
- * Safely syncs on login:
- * - If cloud has no data yet, migrates existing IndexedDB data to Supabase without overwriting anything.
- * - If cloud already has data, loads cloud data and caches it into IndexedDB.
+ * Role-aware sync on login:
+ * - For owner (ankitadutta7706@gmail.com): if cloud is empty, migrates her IndexedDB 30-day Flask plan to Supabase.
+ * - For other users: if cloud is empty, initializes a clean flexible 30-day workspace (add/delete any task, add new categories).
+ * - If cloud already has data for that user, loads cloud data and caches it into IndexedDB.
  */
 export async function syncOrMigrateOnLogin(
   userId: string,
+  userEmail: string | undefined,
   localState: AppState
 ): Promise<{ state: AppState; migrated: boolean }> {
   const cloudState = await fetchSupabaseState(userId);
   if (!cloudState) {
-    await pushFullStateToSupabase(userId, localState);
-    return { state: localState, migrated: true };
+    const isOwner = userEmail?.toLowerCase() === OWNER_EMAIL;
+    const seed = isOwner ? localState : createFlexibleEmptyState();
+    await pushFullStateToSupabase(userId, seed);
+    await dbReplaceAllState(seed);
+    return { state: seed, migrated: true };
   }
   await dbReplaceAllState(cloudState);
   return { state: cloudState, migrated: false };
@@ -311,7 +324,9 @@ export async function sbUpsertSettings(userId: string, state: AppState): Promise
     user_id: userId,
     plan_start_date: state.planStartDate,
     selected_day: state.selectedDay,
+    current_month: state.currentMonth || 1,
     exam_mode: state.examMode,
+    custom_categories: state.customCategories || [],
     updated_at: new Date().toISOString(),
   });
   if (error) throw new Error(error.message);

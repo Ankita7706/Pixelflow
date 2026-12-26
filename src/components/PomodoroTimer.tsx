@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AppState, TaskCategory } from '../types';
-import { formatMinutes } from '../utils/storage';
+import { formatMinutes, getAllCategories } from '../utils/storage';
 import { PixelClockIcon } from './PixelIcons';
 
 type TimerMode = 'WORK' | 'SHORT_BREAK' | 'LONG_BREAK';
@@ -49,6 +49,7 @@ export const PomodoroTimer: React.FC<PomodoroTimerProps> = ({
 
   const day = state.selectedDay || 1;
   const todayTasks = state.tasksByDay[day] || [];
+  const categories = getAllCategories(state);
 
   const getDurationForMode = (m: TimerMode, p: '25/5' | '50/10') => {
     if (m === 'WORK') return p === '50/10' ? 50 : 25;
@@ -238,10 +239,11 @@ export const PomodoroTimer: React.FC<PomodoroTimerProps> = ({
                 value={category}
                 onChange={(e) => setCategory(e.target.value as TaskCategory)}
               >
-                <option value="EXAMS">EXAMS</option>
-                <option value="CYBERSECURITY">CYBERSECURITY</option>
-                <option value="DSA">DSA</option>
-                <option value="FLASK">FLASK</option>
+                {categories.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
               </select>
             </div>
 

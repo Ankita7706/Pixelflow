@@ -57,9 +57,13 @@ function flattenTasks(tasksByDay: Record<number, StudyTask[]>): StudyTask[] {
   return rows;
 }
 
-function groupTasksByDay(rows: StudyTask[]): Record<number, StudyTask[]> {
+function groupTasksByDay(rows: StudyTask[], totalMonths = 1): Record<number, StudyTask[]> {
+  let maxDay = Math.max(30, totalMonths * 30);
+  for (const t of rows) {
+    if (t.day > maxDay) maxDay = Math.ceil(t.day / 30) * 30;
+  }
   const grouped: Record<number, StudyTask[]> = {};
-  for (let d = 1; d <= 30; d++) grouped[d] = [];
+  for (let d = 1; d <= maxDay; d++) grouped[d] = [];
   for (const t of rows) {
     if (!grouped[t.day]) grouped[t.day] = [];
     grouped[t.day].push(t);
@@ -112,7 +116,12 @@ export async function loadAppStateFromDb(): Promise<AppState> {
           { key: 'initialized', value: true },
           { key: 'planStartDate', value: seedState?.planStartDate || getTodayISO() },
           { key: 'selectedDay', value: seedState?.selectedDay || 1 },
+          { key: 'currentMonth', value: seedState?.currentMonth || 1 },
           { key: 'examMode', value: Boolean(seedState?.examMode) },
+          {
+            key: 'customCategories',
+            value: JSON.stringify(seedState?.customCategories || []),
+          },
         ]);
         await db.tasks.bulkPut(initialTasks);
         await db.milestones.bulkPut(initialMilestones);
@@ -161,6 +170,19 @@ export async function loadAppStateFromDb(): Promise<AppState> {
 
   const metaMap = new Map(metaRows.map((r) => [r.key, r.value]));
 
+  let customCategories: string[] = [];
+  try {
+    const rawCats = metaMap.get('customCategories');
+    if (typeof rawCats === 'string') {
+      const parsed = JSON.parse(rawCats);
+      if (Array.isArray(parsed)) customCategories = parsed;
+    }
+  } catch {
+    customCategories = [];
+  }
+
+  const currentMonth = Math.max(1, Number(metaMap.get('currentMonth') || 1));
+
   const scheduleDoneByDay: Record<number, Record<string, boolean>> = {};
   for (const row of scheduleRows) {
     if (!scheduleDoneByDay[row.day]) scheduleDoneByDay[row.day] = {};
@@ -177,14 +199,16 @@ export async function loadAppStateFromDb(): Promise<AppState> {
 
   return {
     planStartDate: String(metaMap.get('planStartDate') || getTodayISO()),
-    selectedDay: Number(metaMap.get('selectedDay') || 1),
+    selectedDay: Math.max(1, Number(metaMap.get('selectedDay') || 1)),
+    currentMonth,
     examMode: Boolean(metaMap.get('examMode') || false),
-    tasksByDay: groupTasksByDay(taskRows),
+    customCategories,
+    tasksByDay: groupTasksByDay(taskRows, currentMonth),
     scheduleDoneByDay,
     reflectionsByDay,
     distractions: distractionRows,
     pomodoroSessions: pomodoroRows,
-    milestones: milestoneRows.length > 0 ? milestoneRows : INITIAL_MILESTONES,
+    milestones: milestoneRows,
   };
 }
 
@@ -196,6 +220,10 @@ export async function dbSetMeta(key: string, value: string | number | boolean): 
 
 export async function dbPutTask(task: StudyTask): Promise<void> {
   await db.tasks.put(task);
+}
+
+export async function dbPutTasksBatch(tasks: StudyTask[]): Promise<void> {
+  if (tasks.length > 0) await db.tasks.bulkPut(tasks);
 }
 
 export async function dbDeleteTask(taskId: string): Promise<void> {
@@ -260,7 +288,12 @@ export async function dbReplaceAllState(state: AppState): Promise<void> {
         { key: 'initialized', value: true },
         { key: 'planStartDate', value: state.planStartDate || getTodayISO() },
         { key: 'selectedDay', value: state.selectedDay || 1 },
+        { key: 'currentMonth', value: state.currentMonth || 1 },
         { key: 'examMode', value: Boolean(state.examMode) },
+        {
+          key: 'customCategories',
+          value: JSON.stringify(state.customCategories || []),
+        },
       ]);
 
       const tasks = flattenTasks(state.tasksByDay || {});
@@ -281,8 +314,9 @@ export async function dbReplaceAllState(state: AppState): Promise<void> {
       if (state.distractions?.length) await db.distractions.bulkPut(state.distractions);
       if (state.pomodoroSessions?.length) await db.pomodoroSessions.bulkPut(state.pomodoroSessions);
 
-      const milestones = state.milestones?.length ? state.milestones : INITIAL_MILESTONES;
-      await db.milestones.bulkPut(milestones);
+      if (state.milestones?.length) {
+        await db.milestones.bulkPut(state.milestones);
+      }
     }
   );
 }
@@ -291,7 +325,9 @@ export async function dbResetToPdfPlan(): Promise<AppState> {
   const fresh: AppState = {
     planStartDate: getTodayISO(),
     selectedDay: 1,
+    currentMonth: 1,
     examMode: false,
+    customCategories: [],
     tasksByDay: buildInitialTasksByDay(),
     scheduleDoneByDay: {},
     reflectionsByDay: {},

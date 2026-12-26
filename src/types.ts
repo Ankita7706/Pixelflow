@@ -1,4 +1,8 @@
-export type TaskCategory = 'EXAMS' | 'CYBERSECURITY' | 'DSA' | 'FLASK';
+export type TaskCategory = string;
+
+export const DEFAULT_CATEGORIES: string[] = ['EXAMS', 'CYBERSECURITY', 'DSA', 'FLASK'];
+
+export const OWNER_EMAIL = 'ankitadutta7706@gmail.com';
 
 export type NavTab = 'DASHBOARD' | 'DAILY PLAN' | 'ANALYTICS' | 'POMODORO' | 'HISTORY';
 
@@ -13,7 +17,7 @@ export type DistractionCategory =
 
 export interface StudyTask {
   id: string;
-  day: number;
+  day: number; // 1..30 for Month 1, 31..60 for Month 2, etc.
   title: string;
   category: TaskCategory;
   plannedMinutes: number;
@@ -70,8 +74,10 @@ export interface MilestoneItem {
 
 export interface AppState {
   planStartDate: string; // YYYY-MM-DD
-  selectedDay: number; // 1..30
+  selectedDay: number; // 1..N (30 days per month)
+  currentMonth: number; // 1, 2, 3...
   examMode: boolean;
+  customCategories: string[];
   tasksByDay: Record<number, StudyTask[]>;
   scheduleDoneByDay: Record<number, Record<string, boolean>>;
   reflectionsByDay: Record<number, DailyReflection>;

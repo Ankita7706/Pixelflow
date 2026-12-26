@@ -292,6 +292,7 @@ body {
   padding: 4px 8px;
   border: 2px solid var(--ink);
   box-shadow: 2px 2px 0 var(--ink);
+  background-color: var(--bg-lavender);
   white-space: nowrap;
 }
 

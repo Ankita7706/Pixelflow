@@ -2,23 +2,27 @@ import React, { useState } from 'react';
 import { AppState, DailyReflection, DistractionEntry, StudyTask, TaskCategory } from '../types';
 import {
   formatReadableDate,
+  getAllCategories,
   getCalendarDateForDay,
   getDayCompletion,
   getDayForToday,
+  getDayInMonth,
+  getMonthForDay,
 } from '../utils/storage';
 import { DistractionLog } from './DistractionLog';
 import { PixelCheckBoxIcon, PixelPlusIcon, PixelTrashIcon } from './PixelIcons';
 
-const CATEGORIES: TaskCategory[] = ['EXAMS', 'CYBERSECURITY', 'DSA', 'FLASK'];
-
 interface DailyPlanProps {
   state: AppState;
+  isFlexibleMode: boolean;
   onSelectDay: (day: number) => void;
   onSetStartDate: (iso: string) => void;
   onToggleTask: (day: number, taskId: string) => void;
   onUpdateTask: (day: number, taskId: string, patch: Partial<StudyTask>) => void;
   onAddCustomTask: (day: number, title: string, category: TaskCategory, plannedMinutes: number) => void;
   onDeleteTask: (day: number, taskId: string) => void;
+  onAddCategory: (category: string) => void;
+  onExtendNextMonth: () => void;
   onSaveReflection: (day: number, reflection: DailyReflection) => void;
   onAddDistraction: (entry: Omit<DistractionEntry, 'id' | 'createdAt'>) => void;
   onUpdateDistraction: (id: string, patch: Partial<DistractionEntry>) => void;
@@ -27,30 +31,41 @@ interface DailyPlanProps {
 
 export const DailyPlan: React.FC<DailyPlanProps> = ({
   state,
+  isFlexibleMode,
   onSelectDay,
   onSetStartDate,
   onToggleTask,
   onUpdateTask,
   onAddCustomTask,
   onDeleteTask,
+  onAddCategory,
+  onExtendNextMonth,
   onSaveReflection,
   onAddDistraction,
   onUpdateDistraction,
   onDeleteDistraction,
 }) => {
   const day = state.selectedDay;
+  const month = getMonthForDay(day);
+  const dayInMonth = getDayInMonth(day);
+  const monthStartDay = (month - 1) * 30 + 1;
+  const maxAvailableDay = Math.max(30, (state.currentMonth || 1) * 30);
+
   const tasks = state.tasksByDay[day] || [];
   const { completed, total, pct } = getDayCompletion(tasks);
   const unfinishedCount = total - completed;
   const dateISO = getCalendarDateForDay(state.planStartDate, day);
   const readableDate = formatReadableDate(dateISO);
 
+  const categories = getAllCategories(state);
+
   const [categoryFilter, setCategoryFilter] = useState<'ALL' | TaskCategory>('ALL');
   const [unfinishedOnly, setUnfinishedOnly] = useState(false);
 
   const [newTitle, setNewTitle] = useState('');
-  const [newCategory, setNewCategory] = useState<TaskCategory>('EXAMS');
+  const [newCategory, setNewCategory] = useState<TaskCategory>(categories[0] || 'EXAMS');
   const [newPlanned, setNewPlanned] = useState(45);
+  const [newCatInput, setNewCatInput] = useState('');
 
   const reflection: DailyReflection = state.reflectionsByDay[day] || {
     day,
@@ -73,6 +88,15 @@ export const DailyPlan: React.FC<DailyPlanProps> = ({
     setNewPlanned(45);
   };
 
+  const handleCreateCategory = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = newCatInput.trim().toUpperCase();
+    if (!cleaned) return;
+    onAddCategory(cleaned);
+    setNewCategory(cleaned);
+    setNewCatInput('');
+  };
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
       {/* Header & Date Navigation */}
@@ -88,7 +112,7 @@ export const DailyPlan: React.FC<DailyPlanProps> = ({
         >
           <div>
             <h1 className="font-pixel heading-flicker" style={{ fontSize: 17, margin: '0 0 8px' }}>
-              DAILY MISSION LOG — DAY {day} OF 30
+              DAILY MISSION LOG — {month > 1 ? `M${month} ` : ''}DAY {dayInMonth} OF 30
             </h1>
             <div style={{ fontSize: 21 }}>
               DATE: <strong>{readableDate}</strong> ({dateISO}) &bull;{' '}
@@ -109,23 +133,23 @@ export const DailyPlan: React.FC<DailyPlanProps> = ({
             <button
               type="button"
               className="brutal-btn brutal-btn-mint"
-              onClick={() => onSelectDay(getDayForToday(state.planStartDate))}
+              onClick={() => onSelectDay(getDayForToday(state.planStartDate, maxAvailableDay))}
             >
               CURRENT DAY
             </button>
             <button
               type="button"
               className="brutal-btn brutal-btn-ghost"
-              disabled={day >= 30}
-              style={{ opacity: day >= 30 ? 0.5 : 1 }}
-              onClick={() => onSelectDay(Math.min(30, day + 1))}
+              disabled={day >= maxAvailableDay}
+              style={{ opacity: day >= maxAvailableDay ? 0.5 : 1 }}
+              onClick={() => onSelectDay(Math.min(maxAvailableDay, day + 1))}
             >
               NEXT DAY &rarr;
             </button>
           </div>
         </div>
 
-        {/* Day & Calendar Controls */}
+        {/* Day, Month & Calendar Controls */}
         <div
           style={{
             display: 'flex',
@@ -145,9 +169,9 @@ export const DailyPlan: React.FC<DailyPlanProps> = ({
               value={day}
               onChange={(e) => onSelectDay(Number(e.target.value))}
             >
-              {Array.from({ length: 30 }, (_, i) => i + 1).map((d) => (
+              {Array.from({ length: 30 }, (_, i) => monthStartDay + i).map((d) => (
                 <option key={d} value={d}>
-                  Day {d} ({getCalendarDateForDay(state.planStartDate, d)})
+                  M{month} Day {getDayInMonth(d)} ({getCalendarDateForDay(state.planStartDate, d)})
                   {d % 7 === 0 ? ' [Sun]' : ''}
                 </option>
               ))}
@@ -165,6 +189,38 @@ export const DailyPlan: React.FC<DailyPlanProps> = ({
               value={state.planStartDate}
               onChange={(e) => e.target.value && onSetStartDate(e.target.value)}
             />
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            {month > 1 && (
+              <button
+                type="button"
+                className="brutal-btn brutal-btn-ghost"
+                style={{ padding: '6px 10px', fontSize: 17 }}
+                onClick={() => onSelectDay((month - 2) * 30 + 1)}
+              >
+                &larr; MONTH {month - 1}
+              </button>
+            )}
+            {month * 30 < maxAvailableDay ? (
+              <button
+                type="button"
+                className="brutal-btn brutal-btn-ghost"
+                style={{ padding: '6px 10px', fontSize: 17 }}
+                onClick={() => onSelectDay(month * 30 + 1)}
+              >
+                MONTH {month + 1} &rarr;
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="brutal-btn brutal-btn-mint"
+                style={{ padding: '6px 10px', fontSize: 17 }}
+                onClick={onExtendNextMonth}
+              >
+                + EXTEND MONTH {month + 1} (30 DAYS)
+              </button>
+            )}
           </div>
         </div>
 
@@ -186,7 +242,7 @@ export const DailyPlan: React.FC<DailyPlanProps> = ({
         }}
       >
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-          {(['ALL', ...CATEGORIES] as const).map((cat) => (
+          {(['ALL', ...categories] as const).map((cat) => (
             <button
               key={cat}
               type="button"
@@ -231,151 +287,188 @@ export const DailyPlan: React.FC<DailyPlanProps> = ({
                 <td colSpan={7} style={{ textAlign: 'center', padding: 20 }}>
                   {unfinishedOnly
                     ? 'All tasks in this filter are completed!'
-                    : 'No tasks match this filter.'}
+                    : 'No tasks yet for this day. Add one below!'}
                 </td>
               </tr>
             ) : (
-              visibleTasks.map((task) => (
-                <tr key={task.id} className={task.completed ? 'row-completed' : ''}>
-                  <td style={{ textAlign: 'center' }}>
-                    <button
-                      type="button"
-                      onClick={() => onToggleTask(day, task.id)}
-                      aria-label={`Toggle ${task.title}`}
-                      style={{
-                        background: 'transparent',
-                        border: 'none',
-                        cursor: 'pointer',
-                        color: 'var(--ink)',
-                        padding: 2,
-                      }}
-                    >
-                      <PixelCheckBoxIcon size={24} checked={task.completed} />
-                    </button>
-                  </td>
-                  <td>
-                    <input
-                      type="text"
-                      className="brutal-input"
-                      value={task.title}
-                      onChange={(e) => onUpdateTask(day, task.id, { title: e.target.value })}
-                      style={{
-                        border: '1px dashed transparent',
-                        background: 'transparent',
-                        textDecoration: task.completed ? 'line-through' : 'none',
-                        fontWeight: task.completed ? 'normal' : 'bold',
-                      }}
-                    />
-                  </td>
-                  <td>
-                    <span className={`cat-badge cat-${task.category}`}>{task.category}</span>
-                  </td>
-                  <td style={{ whiteSpace: 'nowrap' }}>{task.plannedMinutes} min</td>
-                  <td>
-                    <input
-                      type="number"
-                      min={0}
-                      max={600}
-                      className="brutal-input"
-                      style={{ width: 90 }}
-                      value={task.actualMinutes}
-                      onChange={(e) =>
-                        onUpdateTask(day, task.id, {
-                          actualMinutes: Math.max(0, Number(e.target.value) || 0),
-                        })
-                      }
-                    />
-                  </td>
-                  <td>
-                    <input
-                      type="text"
-                      className="brutal-input"
-                      placeholder="Add notes..."
-                      value={task.notes}
-                      onChange={(e) => onUpdateTask(day, task.id, { notes: e.target.value })}
-                    />
-                  </td>
-                  <td style={{ textAlign: 'center' }}>
-                    {task.isCustom ? (
+              visibleTasks.map((task) => {
+                const canDelete = isFlexibleMode || task.isCustom;
+                return (
+                  <tr key={task.id} className={task.completed ? 'row-completed' : ''}>
+                    <td style={{ textAlign: 'center' }}>
                       <button
                         type="button"
-                        className="brutal-btn brutal-btn-coral"
-                        style={{ padding: '4px 8px' }}
-                        title="Delete custom task"
-                        onClick={() => onDeleteTask(day, task.id)}
+                        onClick={() => onToggleTask(day, task.id)}
+                        aria-label={`Toggle ${task.title}`}
+                        style={{
+                          background: 'transparent',
+                          border: 'none',
+                          cursor: 'pointer',
+                          color: 'var(--ink)',
+                          padding: 2,
+                        }}
                       >
-                        <PixelTrashIcon size={16} />
+                        <PixelCheckBoxIcon size={24} checked={task.completed} />
                       </button>
-                    ) : (
-                      <span style={{ fontSize: 15, color: 'var(--ink-muted)' }}>PLAN</span>
-                    )}
-                  </td>
-                </tr>
-              ))
+                    </td>
+                    <td>
+                      <input
+                        type="text"
+                        className="brutal-input"
+                        value={task.title}
+                        onChange={(e) => onUpdateTask(day, task.id, { title: e.target.value })}
+                        style={{
+                          border: '1px dashed transparent',
+                          background: 'transparent',
+                          textDecoration: task.completed ? 'line-through' : 'none',
+                          fontWeight: task.completed ? 'normal' : 'bold',
+                        }}
+                      />
+                    </td>
+                    <td>
+                      <span className={`cat-badge cat-${task.category}`}>{task.category}</span>
+                    </td>
+                    <td style={{ whiteSpace: 'nowrap' }}>{task.plannedMinutes} min</td>
+                    <td>
+                      <input
+                        type="number"
+                        min={0}
+                        max={600}
+                        className="brutal-input"
+                        style={{ width: 90 }}
+                        value={task.actualMinutes}
+                        onChange={(e) =>
+                          onUpdateTask(day, task.id, {
+                            actualMinutes: Math.max(0, Number(e.target.value) || 0),
+                          })
+                        }
+                      />
+                    </td>
+                    <td>
+                      <input
+                        type="text"
+                        className="brutal-input"
+                        placeholder="Add notes..."
+                        value={task.notes}
+                        onChange={(e) => onUpdateTask(day, task.id, { notes: e.target.value })}
+                      />
+                    </td>
+                    <td style={{ textAlign: 'center' }}>
+                      {canDelete ? (
+                        <button
+                          type="button"
+                          className="brutal-btn brutal-btn-coral"
+                          style={{ padding: '4px 8px' }}
+                          title="Delete task"
+                          onClick={() => onDeleteTask(day, task.id)}
+                        >
+                          <PixelTrashIcon size={16} />
+                        </button>
+                      ) : (
+                        <span style={{ fontSize: 15, color: 'var(--ink-muted)' }}>PLAN</span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })
             )}
           </tbody>
         </table>
       </div>
 
-      {/* Add Custom Task */}
-      <form onSubmit={handleAddTask} className="brutal-card">
-        <div className="font-pixel" style={{ fontSize: 11, marginBottom: 12 }}>
-          + ADD CUSTOM TASK TO DAY {day}
-        </div>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'flex-end' }}>
-          <div style={{ flex: 2, minWidth: 220 }}>
-            <label className="font-pixel" style={{ fontSize: 9, display: 'block', marginBottom: 4 }}>
-              TASK NAME
-            </label>
-            <input
-              type="text"
-              className="brutal-input"
-              placeholder="e.g. Revise OSI Model flashcards"
-              value={newTitle}
-              onChange={(e) => setNewTitle(e.target.value)}
-              required
-            />
+      {/* Add Custom Task (+ Add New Category for Flexible Mode) */}
+      <div className="brutal-card">
+        <form onSubmit={handleAddTask}>
+          <div className="font-pixel" style={{ fontSize: 11, marginBottom: 12 }}>
+            + ADD TASK TO M{month} DAY {dayInMonth}
           </div>
-          <div style={{ minWidth: 170 }}>
-            <label className="font-pixel" style={{ fontSize: 9, display: 'block', marginBottom: 4 }}>
-              CATEGORY
-            </label>
-            <select
-              className="brutal-select"
-              value={newCategory}
-              onChange={(e) => setNewCategory(e.target.value as TaskCategory)}
-            >
-              {CATEGORIES.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'flex-end' }}>
+            <div style={{ flex: 2, minWidth: 220 }}>
+              <label className="font-pixel" style={{ fontSize: 9, display: 'block', marginBottom: 4 }}>
+                TASK NAME
+              </label>
+              <input
+                type="text"
+                className="brutal-input"
+                placeholder="e.g. Revise flashcards or complete lab"
+                value={newTitle}
+                onChange={(e) => setNewTitle(e.target.value)}
+                required
+              />
+            </div>
+            <div style={{ minWidth: 170 }}>
+              <label className="font-pixel" style={{ fontSize: 9, display: 'block', marginBottom: 4 }}>
+                CATEGORY
+              </label>
+              <select
+                className="brutal-select"
+                value={newCategory}
+                onChange={(e) => setNewCategory(e.target.value as TaskCategory)}
+              >
+                {categories.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div style={{ width: 140 }}>
+              <label className="font-pixel" style={{ fontSize: 9, display: 'block', marginBottom: 4 }}>
+                PLANNED (MIN)
+              </label>
+              <input
+                type="number"
+                min={5}
+                max={480}
+                className="brutal-input"
+                value={newPlanned}
+                onChange={(e) => setNewPlanned(Number(e.target.value))}
+              />
+            </div>
+            <button type="submit" className="brutal-btn brutal-btn-mint">
+              <PixelPlusIcon size={16} />
+              ADD TASK
+            </button>
           </div>
-          <div style={{ width: 140 }}>
-            <label className="font-pixel" style={{ fontSize: 9, display: 'block', marginBottom: 4 }}>
-              PLANNED (MIN)
-            </label>
-            <input
-              type="number"
-              min={5}
-              max={480}
-              className="brutal-input"
-              value={newPlanned}
-              onChange={(e) => setNewPlanned(Number(e.target.value))}
-            />
-          </div>
-          <button type="submit" className="brutal-btn brutal-btn-mint">
-            <PixelPlusIcon size={16} />
-            ADD TASK
-          </button>
-        </div>
-      </form>
+        </form>
+
+        {isFlexibleMode && (
+          <form
+            onSubmit={handleCreateCategory}
+            style={{
+              marginTop: 14,
+              paddingTop: 14,
+              borderTop: '2px dashed var(--ink)',
+              display: 'flex',
+              flexWrap: 'wrap',
+              gap: 10,
+              alignItems: 'flex-end',
+            }}
+          >
+            <div style={{ minWidth: 220, flex: 1, maxWidth: 320 }}>
+              <label className="font-pixel" style={{ fontSize: 9, display: 'block', marginBottom: 4 }}>
+                + ADD NEW CATEGORY
+              </label>
+              <input
+                type="text"
+                className="brutal-input"
+                placeholder="e.g. SYSTEM DESIGN, ML, PROJECT"
+                value={newCatInput}
+                onChange={(e) => setNewCatInput(e.target.value)}
+              />
+            </div>
+            <button type="submit" className="brutal-btn brutal-btn-peach">
+              <PixelPlusIcon size={16} />
+              ADD CATEGORY
+            </button>
+          </form>
+        )}
+      </div>
 
       {/* Daily Reflection */}
       <section className="brutal-card-mint">
         <h2 className="font-pixel" style={{ fontSize: 13, margin: '0 0 12px' }}>
-          DAILY REFLECTION — DAY {day} ({dateISO})
+          DAILY REFLECTION — M{month} DAY {dayInMonth} ({dateISO})
         </h2>
         <div className="grid-3">
           <div>

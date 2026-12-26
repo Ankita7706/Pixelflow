@@ -8,7 +8,9 @@ import {
   getCalendarDateForDay,
   getDayCompletion,
   getDayForToday,
+  getDayInMonth,
   getFocusMinutesForDay,
+  getMonthForDay,
 } from '../utils/storage';
 import {
   PixelBoltIcon,
@@ -55,6 +57,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
   }, []);
 
   const currentDay = state.selectedDay || getDayForToday(state.planStartDate);
+  const currentMonth = getMonthForDay(currentDay);
+  const dayInMonth = getDayInMonth(currentDay);
   const currentDayDate = formatReadableDate(getCalendarDateForDay(state.planStartDate, currentDay));
   const todayTasks = state.tasksByDay[currentDay] || [];
   const { completed, total, pct } = getDayCompletion(todayTasks);
@@ -102,7 +106,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 {currentDayDate}
               </span>
               <span className="brutal-panel" style={{ padding: '4px 10px', background: 'var(--accent-mint)' }}>
-                <strong>DAY {currentDay}/30</strong>
+                <strong>{currentMonth > 1 ? `M${currentMonth} ` : ''}DAY {dayInMonth}/30</strong>
               </span>
               <span className="brutal-panel" style={{ padding: '4px 10px' }}>
                 <strong>{pct}%</strong> TODAY
