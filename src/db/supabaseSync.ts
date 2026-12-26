@@ -9,12 +9,13 @@ import {
   TaskCategory,
 } from '../types';
 import {
+  createDefaultState,
   getCalendarDateForDay,
   getDayCompletion,
   getFocusMinutesForDay,
   getTodayISO,
 } from '../utils/storage';
-import { dbReplaceAllState } from './pixelflowDb';
+import { db, dbReplaceAllState, dbSetMeta } from './pixelflowDb';
 
 function groupTasksByDay(rows: StudyTask[], currentMonth = 1): Record<number, StudyTask[]> {
   let maxDay = Math.max(30, currentMonth * 30);
@@ -292,9 +293,11 @@ export async function pushFullStateToSupabase(userId: string, state: AppState): 
 }
 
 /**
- * Syncs on login for every user:
- * - If cloud has no data yet, migrates existing IndexedDB data to Supabase without overwriting anything.
- * - If cloud already has data for that user, loads cloud data and caches it into IndexedDB.
+ * Syncs on login with strict account isolation:
+ * - If cloud already has data for this user, loads cloud data and caches it into IndexedDB.
+ * - If cloud has no data yet:
+ *   - If IndexedDB belonged to a different user, starts fresh (0% progress) so progress never leaks across accounts.
+ *   - Otherwise (first-time local-to-cloud migration), migrates localState to Supabase.
  */
 export async function syncOrMigrateOnLogin(
   userId: string,
@@ -302,12 +305,20 @@ export async function syncOrMigrateOnLogin(
   localState: AppState
 ): Promise<{ state: AppState; migrated: boolean }> {
   const cloudState = await fetchSupabaseState(userId);
+  const lastUserRow = await db.meta.get('lastUserId');
+  const lastUserId = lastUserRow?.value ? String(lastUserRow.value) : null;
+
   if (!cloudState) {
-    await pushFullStateToSupabase(userId, localState);
-    await dbReplaceAllState(localState);
-    return { state: localState, migrated: true };
+    const seed =
+      lastUserId && lastUserId !== userId ? createDefaultState() : localState;
+    await pushFullStateToSupabase(userId, seed);
+    await dbReplaceAllState(seed);
+    await dbSetMeta('lastUserId', userId);
+    return { state: seed, migrated: true };
   }
+
   await dbReplaceAllState(cloudState);
+  await dbSetMeta('lastUserId', userId);
   return { state: cloudState, migrated: false };
 }
 

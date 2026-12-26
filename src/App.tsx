@@ -138,10 +138,17 @@ export function App() {
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange(async (_event, session) => {
+    } = supabase.auth.onAuthStateChange(async (event, session) => {
       if (!active) return;
       const nextUser = session?.user ?? null;
       setUser(nextUser);
+
+      if (event === 'SIGNED_OUT') {
+        const cleanLocal = await dbResetToPdfPlan();
+        if (active) setState(cleanLocal);
+        return;
+      }
+
       if (nextUser && navigator.onLine) {
         setSyncing(true);
         setSyncError(null);
