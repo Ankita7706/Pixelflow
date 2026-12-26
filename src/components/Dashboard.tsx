@@ -1,0 +1,377 @@
+import React, { useEffect, useState } from 'react';
+import { DAILY_TIMETABLE } from '../data/studyPlan';
+import { AppState, NavTab, TaskCategory } from '../types';
+import {
+  calculateStreak,
+  formatMinutes,
+  formatReadableDate,
+  getCalendarDateForDay,
+  getDayCompletion,
+  getDayForToday,
+  getFocusMinutesForDay,
+} from '../utils/storage';
+import {
+  PixelBoltIcon,
+  PixelChartIcon,
+  PixelCheckBoxIcon,
+  PixelClockIcon,
+} from './PixelIcons';
+
+interface DashboardProps {
+  state: AppState;
+  onToggleTask: (day: number, taskId: string) => void;
+  onToggleScheduleBlock: (day: number, blockId: string) => void;
+  onToggleExamMode: () => void;
+  onNavigate: (tab: NavTab) => void;
+  onSelectDay: (day: number) => void;
+}
+
+const SUBJECT_META: { cat: TaskCategory; color: string }[] = [
+  { cat: 'EXAMS', color: 'var(--accent-peach)' },
+  { cat: 'CYBERSECURITY', color: 'var(--shadow-coral)' },
+  { cat: 'DSA', color: 'var(--accent-mint)' },
+  { cat: 'FLASK', color: 'var(--bg-lavender)' },
+];
+
+export const Dashboard: React.FC<DashboardProps> = ({
+  state,
+  onToggleTask,
+  onToggleScheduleBlock,
+  onToggleExamMode,
+  onNavigate,
+  onSelectDay,
+}) => {
+  const [nowMinutes, setNowMinutes] = useState(() => {
+    const d = new Date();
+    return d.getHours() * 60 + d.getMinutes();
+  });
+
+  useEffect(() => {
+    const id = setInterval(() => {
+      const d = new Date();
+      setNowMinutes(d.getHours() * 60 + d.getMinutes());
+    }, 30000);
+    return () => clearInterval(id);
+  }, []);
+
+  const currentDay = state.selectedDay || getDayForToday(state.planStartDate);
+  const currentDayDate = formatReadableDate(getCalendarDateForDay(state.planStartDate, currentDay));
+  const todayTasks = state.tasksByDay[currentDay] || [];
+  const { completed, total, pct } = getDayCompletion(todayTasks);
+  const focusMinutes = getFocusMinutesForDay(state, currentDay);
+  const streak = calculateStreak(state);
+  const scheduleDone = state.scheduleDoneByDay[currentDay] || {};
+
+  // Visual 30-day subject progress meters
+  const subjectStats = SUBJECT_META.map(({ cat, color }) => {
+    let done = 0;
+    let sum = 0;
+    for (let d = 1; d <= 30; d++) {
+      for (const t of state.tasksByDay[d] || []) {
+        if (t.category === cat) {
+          sum++;
+          if (t.completed) done++;
+        }
+      }
+    }
+    return { cat, color, done, sum, pct: sum > 0 ? Math.round((done / sum) * 100) : 0 };
+  });
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
+      {/* Compact Visual Welcome Banner */}
+      <section className="brutal-card-peach">
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 14,
+          }}
+        >
+          <div>
+            <div className="font-pixel heading-flicker" style={{ fontSize: 18, marginBottom: 6 }}>
+              GOOD DAY, STUDENT!<span className="cursor-blink">_</span>
+            </div>
+            <div style={{ fontSize: 22, marginBottom: 10 }}>
+              &ldquo;One task at a time. One day at a time.&rdquo;
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+              <span className="brutal-panel" style={{ padding: '4px 10px' }}>
+                {currentDayDate}
+              </span>
+              <span className="brutal-panel" style={{ padding: '4px 10px', background: 'var(--accent-mint)' }}>
+                <strong>DAY {currentDay}/30</strong>
+              </span>
+              <span className="brutal-panel" style={{ padding: '4px 10px' }}>
+                <strong>{pct}%</strong> TODAY
+              </span>
+              <span className="brutal-panel" style={{ padding: '4px 10px', background: 'var(--shadow-coral)' }}>
+                <strong>{streak}D</strong> STREAK
+              </span>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
+            <button
+              type="button"
+              onClick={onToggleExamMode}
+              className={`brutal-btn ${state.examMode ? 'brutal-btn-coral' : 'brutal-btn-ghost'}`}
+            >
+              EXAM MODE: {state.examMode ? 'ON' : 'OFF'}
+            </button>
+            <button
+              type="button"
+              className="brutal-btn brutal-btn-mint"
+              onClick={() => {
+                onSelectDay(currentDay);
+                onNavigate('DAILY PLAN');
+              }}
+            >
+              MISSIONS &rarr;
+            </button>
+            <button
+              type="button"
+              className="brutal-btn brutal-btn-ghost"
+              onClick={() => onNavigate('POMODORO')}
+            >
+              POMODORO
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* 4 Bold Stat Cards */}
+      <section className="grid-4">
+        <div className="brutal-card">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+            <span className="font-pixel" style={{ fontSize: 9 }}>
+              TASKS COMPLETED
+            </span>
+            <PixelCheckBoxIcon size={24} checked />
+          </div>
+          <div className="font-pixel" style={{ fontSize: 24 }}>
+            {completed}/{total}
+          </div>
+        </div>
+
+        <div className="brutal-card-mint">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+            <span className="font-pixel" style={{ fontSize: 9 }}>
+              DAILY PRODUCTIVITY
+            </span>
+            <PixelChartIcon size={24} />
+          </div>
+          <div className="font-pixel" style={{ fontSize: 24 }}>
+            {pct}%
+          </div>
+        </div>
+
+        <div className="brutal-card">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+            <span className="font-pixel" style={{ fontSize: 9 }}>
+              FOCUS TIME
+            </span>
+            <PixelClockIcon size={24} />
+          </div>
+          <div className="font-pixel" style={{ fontSize: 24 }}>
+            {formatMinutes(focusMinutes)}
+          </div>
+        </div>
+
+        <div className="brutal-card-peach">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+            <span className="font-pixel" style={{ fontSize: 9 }}>
+              CURRENT STREAK
+            </span>
+            <PixelBoltIcon size={24} />
+          </div>
+          <div className="font-pixel" style={{ fontSize: 24 }}>
+            {streak}D
+          </div>
+        </div>
+      </section>
+
+      {/* Segmented Pixel Progress + 4 Subject Meters */}
+      <section className="brutal-card">
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            marginBottom: 10,
+          }}
+        >
+          <span className="font-pixel" style={{ fontSize: 13 }}>
+            DAILY PROGRESS: {pct}%
+          </span>
+          <span className="font-pixel" style={{ fontSize: 10 }}>
+            [{completed}/{total}]
+          </span>
+        </div>
+        <div
+          className="pixel-progress-track"
+          role="progressbar"
+          aria-valuenow={pct}
+          aria-valuemin={0}
+          aria-valuemax={100}
+        >
+          <div className="pixel-progress-fill" style={{ width: `${pct}%` }} />
+        </div>
+
+        {/* 30-Day Subject Visual Meters */}
+        <div className="grid-4" style={{ marginTop: 14, gap: 12 }}>
+          {subjectStats.map((s) => (
+            <div key={s.cat} className="brutal-panel" style={{ padding: 10 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
+                <span className={`cat-badge cat-${s.cat}`}>{s.cat}</span>
+                <strong>{s.pct}%</strong>
+              </div>
+              <div className="mini-bar-track">
+                <div
+                  className="mini-bar-fill"
+                  style={{ width: `${s.pct}%`, backgroundColor: s.color }}
+                />
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Visual Schedule & Quick Missions */}
+      <section className="grid-2">
+        <div className="brutal-card">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+            <h2 className="font-pixel" style={{ fontSize: 13, margin: 0 }}>
+              TODAY&apos;S SCHEDULE
+            </h2>
+            <span className="cat-badge cat-EXAMS">
+              {currentDay % 7 === 0 ? 'SUNDAY' : 'MON-SAT'}
+            </span>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {DAILY_TIMETABLE.map((block) => {
+              const isCurrent =
+                nowMinutes >= block.startMinutes && nowMinutes <= block.endMinutes;
+              const isDone = Boolean(scheduleDone[block.id]);
+
+              return (
+                <div
+                  key={block.id}
+                  onClick={() => onToggleScheduleBlock(currentDay, block.id)}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 10,
+                    padding: '8px 10px',
+                    border: isCurrent ? '4px solid var(--ink)' : '2px solid var(--ink)',
+                    backgroundColor: isDone
+                      ? 'var(--accent-mint)'
+                      : isCurrent
+                      ? 'var(--accent-peach)'
+                      : 'var(--bg-white)',
+                    boxShadow: isCurrent ? '5px 5px 0 var(--ink)' : '3px 3px 0 var(--ink)',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <PixelCheckBoxIcon size={18} checked={isDone} />
+                    <span
+                      style={{
+                        background: 'var(--ink)',
+                        color: 'var(--bg-white)',
+                        padding: '1px 6px',
+                        fontSize: 17,
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {block.timeRange}
+                    </span>
+                    <span
+                      style={{
+                        textDecoration: isDone ? 'line-through' : 'none',
+                        fontSize: 19,
+                        fontWeight: isCurrent ? 'bold' : 'normal',
+                      }}
+                    >
+                      {block.label}
+                    </span>
+                  </div>
+                  {isCurrent && (
+                    <span
+                      className="font-pixel"
+                      style={{
+                        fontSize: 8,
+                        background: 'var(--shadow-coral)',
+                        border: '2px solid var(--ink)',
+                        padding: '2px 5px',
+                      }}
+                    >
+                      NOW
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="brutal-card">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+            <h2 className="font-pixel" style={{ fontSize: 13, margin: 0 }}>
+              DAY {currentDay} MISSIONS
+            </h2>
+            <button
+              type="button"
+              className="brutal-btn brutal-btn-ghost"
+              style={{ padding: '4px 8px', fontSize: 17 }}
+              onClick={() => onNavigate('DAILY PLAN')}
+            >
+              OPEN SHEET &rarr;
+            </button>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {todayTasks.map((task) => (
+              <div
+                key={task.id}
+                onClick={() => onToggleTask(currentDay, task.id)}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 10,
+                  padding: '10px',
+                  border: '3px solid var(--ink)',
+                  backgroundColor: task.completed ? 'var(--accent-mint)' : 'var(--bg-white)',
+                  boxShadow: '4px 4px 0 var(--ink)',
+                  cursor: 'pointer',
+                }}
+              >
+                <PixelCheckBoxIcon size={22} checked={task.completed} />
+                <div style={{ flex: 1 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, marginBottom: 3 }}>
+                    <span className={`cat-badge cat-${task.category}`}>{task.category}</span>
+                    <span style={{ fontSize: 17, color: 'var(--ink-muted)' }}>
+                      {task.plannedMinutes}m
+                    </span>
+                  </div>
+                  <div
+                    style={{
+                      fontSize: 20,
+                      textDecoration: task.completed ? 'line-through' : 'none',
+                    }}
+                  >
+                    {task.title}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+};
