@@ -4,13 +4,11 @@ import {
   DailyReflection,
   DistractionEntry,
   MilestoneItem,
-  OWNER_EMAIL,
   PomodoroSession,
   StudyTask,
   TaskCategory,
 } from '../types';
 import {
-  createFlexibleEmptyState,
   getCalendarDateForDay,
   getDayCompletion,
   getFocusMinutesForDay,
@@ -294,23 +292,20 @@ export async function pushFullStateToSupabase(userId: string, state: AppState): 
 }
 
 /**
- * Role-aware sync on login:
- * - For owner (ankitadutta7706@gmail.com): if cloud is empty, migrates her IndexedDB 30-day Flask plan to Supabase.
- * - For other users: if cloud is empty, initializes a clean flexible 30-day workspace (add/delete any task, add new categories).
+ * Syncs on login for every user:
+ * - If cloud has no data yet, migrates existing IndexedDB data to Supabase without overwriting anything.
  * - If cloud already has data for that user, loads cloud data and caches it into IndexedDB.
  */
 export async function syncOrMigrateOnLogin(
   userId: string,
-  userEmail: string | undefined,
+  _userEmail: string | undefined,
   localState: AppState
 ): Promise<{ state: AppState; migrated: boolean }> {
   const cloudState = await fetchSupabaseState(userId);
   if (!cloudState) {
-    const isOwner = userEmail?.toLowerCase() === OWNER_EMAIL;
-    const seed = isOwner ? localState : createFlexibleEmptyState();
-    await pushFullStateToSupabase(userId, seed);
-    await dbReplaceAllState(seed);
-    return { state: seed, migrated: true };
+    await pushFullStateToSupabase(userId, localState);
+    await dbReplaceAllState(localState);
+    return { state: localState, migrated: true };
   }
   await dbReplaceAllState(cloudState);
   return { state: cloudState, migrated: false };
@@ -357,6 +352,16 @@ export async function sbDeleteTask(userId: string, taskId: string): Promise<void
     .delete()
     .eq('user_id', userId)
     .eq('id', taskId);
+  if (error) throw new Error(error.message);
+}
+
+export async function sbDeleteDayTasks(userId: string, day: number): Promise<void> {
+  if (!supabase) return;
+  const { error } = await supabase
+    .from('daily_tasks')
+    .delete()
+    .eq('user_id', userId)
+    .eq('day', day);
   if (error) throw new Error(error.message);
 }
 

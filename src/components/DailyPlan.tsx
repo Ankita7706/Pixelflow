@@ -14,13 +14,13 @@ import { PixelCheckBoxIcon, PixelPlusIcon, PixelTrashIcon } from './PixelIcons';
 
 interface DailyPlanProps {
   state: AppState;
-  isFlexibleMode: boolean;
   onSelectDay: (day: number) => void;
   onSetStartDate: (iso: string) => void;
   onToggleTask: (day: number, taskId: string) => void;
   onUpdateTask: (day: number, taskId: string, patch: Partial<StudyTask>) => void;
   onAddCustomTask: (day: number, title: string, category: TaskCategory, plannedMinutes: number) => void;
   onDeleteTask: (day: number, taskId: string) => void;
+  onClearDayTasks: (day: number) => void;
   onAddCategory: (category: string) => void;
   onExtendNextMonth: () => void;
   onSaveReflection: (day: number, reflection: DailyReflection) => void;
@@ -31,13 +31,13 @@ interface DailyPlanProps {
 
 export const DailyPlan: React.FC<DailyPlanProps> = ({
   state,
-  isFlexibleMode,
   onSelectDay,
   onSetStartDate,
   onToggleTask,
   onUpdateTask,
   onAddCustomTask,
   onDeleteTask,
+  onClearDayTasks,
   onAddCategory,
   onExtendNextMonth,
   onSaveReflection,
@@ -257,14 +257,31 @@ export const DailyPlan: React.FC<DailyPlanProps> = ({
           ))}
         </div>
 
-        <button
-          type="button"
-          onClick={() => setUnfinishedOnly((v) => !v)}
-          className={`brutal-btn ${unfinishedOnly ? 'brutal-btn-coral' : 'brutal-btn-ghost'}`}
-          style={{ padding: '6px 12px', fontSize: 18 }}
-        >
-          {unfinishedOnly ? `SHOWING UNFINISHED (${unfinishedCount})` : `UNFINISHED ONLY (${unfinishedCount})`}
-        </button>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          <button
+            type="button"
+            onClick={() => setUnfinishedOnly((v) => !v)}
+            className={`brutal-btn ${unfinishedOnly ? 'brutal-btn-coral' : 'brutal-btn-ghost'}`}
+            style={{ padding: '6px 12px', fontSize: 18 }}
+          >
+            {unfinishedOnly ? `SHOWING UNFINISHED (${unfinishedCount})` : `UNFINISHED ONLY (${unfinishedCount})`}
+          </button>
+          {tasks.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                if (window.confirm(`Delete all ${tasks.length} tasks for M${month} Day ${dayInMonth}?`)) {
+                  onClearDayTasks(day);
+                }
+              }}
+              className="brutal-btn brutal-btn-coral"
+              style={{ padding: '6px 12px', fontSize: 18 }}
+            >
+              <PixelTrashIcon size={16} />
+              CLEAR DAY
+            </button>
+          )}
+        </div>
       </section>
 
       {/* Interactive Task Spreadsheet Table */}
@@ -291,86 +308,79 @@ export const DailyPlan: React.FC<DailyPlanProps> = ({
                 </td>
               </tr>
             ) : (
-              visibleTasks.map((task) => {
-                const canDelete = isFlexibleMode || task.isCustom;
-                return (
-                  <tr key={task.id} className={task.completed ? 'row-completed' : ''}>
-                    <td style={{ textAlign: 'center' }}>
-                      <button
-                        type="button"
-                        onClick={() => onToggleTask(day, task.id)}
-                        aria-label={`Toggle ${task.title}`}
-                        style={{
-                          background: 'transparent',
-                          border: 'none',
-                          cursor: 'pointer',
-                          color: 'var(--ink)',
-                          padding: 2,
-                        }}
-                      >
-                        <PixelCheckBoxIcon size={24} checked={task.completed} />
-                      </button>
-                    </td>
-                    <td>
-                      <input
-                        type="text"
-                        className="brutal-input"
-                        value={task.title}
-                        onChange={(e) => onUpdateTask(day, task.id, { title: e.target.value })}
-                        style={{
-                          border: '1px dashed transparent',
-                          background: 'transparent',
-                          textDecoration: task.completed ? 'line-through' : 'none',
-                          fontWeight: task.completed ? 'normal' : 'bold',
-                        }}
-                      />
-                    </td>
-                    <td>
-                      <span className={`cat-badge cat-${task.category}`}>{task.category}</span>
-                    </td>
-                    <td style={{ whiteSpace: 'nowrap' }}>{task.plannedMinutes} min</td>
-                    <td>
-                      <input
-                        type="number"
-                        min={0}
-                        max={600}
-                        className="brutal-input"
-                        style={{ width: 90 }}
-                        value={task.actualMinutes}
-                        onChange={(e) =>
-                          onUpdateTask(day, task.id, {
-                            actualMinutes: Math.max(0, Number(e.target.value) || 0),
-                          })
-                        }
-                      />
-                    </td>
-                    <td>
-                      <input
-                        type="text"
-                        className="brutal-input"
-                        placeholder="Add notes..."
-                        value={task.notes}
-                        onChange={(e) => onUpdateTask(day, task.id, { notes: e.target.value })}
-                      />
-                    </td>
-                    <td style={{ textAlign: 'center' }}>
-                      {canDelete ? (
-                        <button
-                          type="button"
-                          className="brutal-btn brutal-btn-coral"
-                          style={{ padding: '4px 8px' }}
-                          title="Delete task"
-                          onClick={() => onDeleteTask(day, task.id)}
-                        >
-                          <PixelTrashIcon size={16} />
-                        </button>
-                      ) : (
-                        <span style={{ fontSize: 15, color: 'var(--ink-muted)' }}>PLAN</span>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })
+              visibleTasks.map((task) => (
+                <tr key={task.id} className={task.completed ? 'row-completed' : ''}>
+                  <td style={{ textAlign: 'center' }}>
+                    <button
+                      type="button"
+                      onClick={() => onToggleTask(day, task.id)}
+                      aria-label={`Toggle ${task.title}`}
+                      style={{
+                        background: 'transparent',
+                        border: 'none',
+                        cursor: 'pointer',
+                        color: 'var(--ink)',
+                        padding: 2,
+                      }}
+                    >
+                      <PixelCheckBoxIcon size={24} checked={task.completed} />
+                    </button>
+                  </td>
+                  <td>
+                    <input
+                      type="text"
+                      className="brutal-input"
+                      value={task.title}
+                      onChange={(e) => onUpdateTask(day, task.id, { title: e.target.value })}
+                      style={{
+                        border: '1px dashed transparent',
+                        background: 'transparent',
+                        textDecoration: task.completed ? 'line-through' : 'none',
+                        fontWeight: task.completed ? 'normal' : 'bold',
+                      }}
+                    />
+                  </td>
+                  <td>
+                    <span className={`cat-badge cat-${task.category}`}>{task.category}</span>
+                  </td>
+                  <td style={{ whiteSpace: 'nowrap' }}>{task.plannedMinutes} min</td>
+                  <td>
+                    <input
+                      type="number"
+                      min={0}
+                      max={600}
+                      className="brutal-input"
+                      style={{ width: 90 }}
+                      value={task.actualMinutes}
+                      onChange={(e) =>
+                        onUpdateTask(day, task.id, {
+                          actualMinutes: Math.max(0, Number(e.target.value) || 0),
+                        })
+                      }
+                    />
+                  </td>
+                  <td>
+                    <input
+                      type="text"
+                      className="brutal-input"
+                      placeholder="Add notes..."
+                      value={task.notes}
+                      onChange={(e) => onUpdateTask(day, task.id, { notes: e.target.value })}
+                    />
+                  </td>
+                  <td style={{ textAlign: 'center' }}>
+                    <button
+                      type="button"
+                      className="brutal-btn brutal-btn-coral"
+                      style={{ padding: '4px 8px' }}
+                      title="Delete task"
+                      onClick={() => onDeleteTask(day, task.id)}
+                    >
+                      <PixelTrashIcon size={16} />
+                    </button>
+                  </td>
+                </tr>
+              ))
             )}
           </tbody>
         </table>
@@ -432,37 +442,35 @@ export const DailyPlan: React.FC<DailyPlanProps> = ({
           </div>
         </form>
 
-        {isFlexibleMode && (
-          <form
-            onSubmit={handleCreateCategory}
-            style={{
-              marginTop: 14,
-              paddingTop: 14,
-              borderTop: '2px dashed var(--ink)',
-              display: 'flex',
-              flexWrap: 'wrap',
-              gap: 10,
-              alignItems: 'flex-end',
-            }}
-          >
-            <div style={{ minWidth: 220, flex: 1, maxWidth: 320 }}>
-              <label className="font-pixel" style={{ fontSize: 9, display: 'block', marginBottom: 4 }}>
-                + ADD NEW CATEGORY
-              </label>
-              <input
-                type="text"
-                className="brutal-input"
-                placeholder="e.g. SYSTEM DESIGN, ML, PROJECT"
-                value={newCatInput}
-                onChange={(e) => setNewCatInput(e.target.value)}
-              />
-            </div>
-            <button type="submit" className="brutal-btn brutal-btn-peach">
-              <PixelPlusIcon size={16} />
-              ADD CATEGORY
-            </button>
-          </form>
-        )}
+        <form
+          onSubmit={handleCreateCategory}
+          style={{
+            marginTop: 14,
+            paddingTop: 14,
+            borderTop: '2px dashed var(--ink)',
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: 10,
+            alignItems: 'flex-end',
+          }}
+        >
+          <div style={{ minWidth: 220, flex: 1, maxWidth: 320 }}>
+            <label className="font-pixel" style={{ fontSize: 9, display: 'block', marginBottom: 4 }}>
+              + ADD NEW CATEGORY
+            </label>
+            <input
+              type="text"
+              className="brutal-input"
+              placeholder="e.g. SYSTEM DESIGN, ML, PROJECT"
+              value={newCatInput}
+              onChange={(e) => setNewCatInput(e.target.value)}
+            />
+          </div>
+          <button type="submit" className="brutal-btn brutal-btn-peach">
+            <PixelPlusIcon size={16} />
+            ADD CATEGORY
+          </button>
+        </form>
       </div>
 
       {/* Daily Reflection */}

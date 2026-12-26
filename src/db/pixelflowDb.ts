@@ -230,6 +230,10 @@ export async function dbDeleteTask(taskId: string): Promise<void> {
   await db.tasks.delete(taskId);
 }
 
+export async function dbDeleteTasksForDay(day: number): Promise<void> {
+  await db.tasks.where('day').equals(day).delete();
+}
+
 export async function dbPutScheduleBlock(day: number, blockId: string, done: boolean): Promise<void> {
   await db.scheduleBlocks.put({ id: `${day}:${blockId}`, day, blockId, done });
 }

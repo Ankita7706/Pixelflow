@@ -1,7 +1,7 @@
 import { User } from '@supabase/supabase-js';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AccountPage } from './components/AccountPage';
 import { Analytics } from './components/Analytics';
-import { AuthModal } from './components/AuthModal';
 import { DailyPlan } from './components/DailyPlan';
 import { Dashboard } from './components/Dashboard';
 import { History } from './components/History';
@@ -10,6 +10,7 @@ import { PomodoroTimer } from './components/PomodoroTimer';
 import {
   dbDeleteDistraction,
   dbDeleteTask,
+  dbDeleteTasksForDay,
   dbPutDistraction,
   dbPutMilestone,
   dbPutPomodoroSession,
@@ -25,6 +26,7 @@ import {
 import {
   fetchSupabaseState,
   pushFullStateToSupabase,
+  sbDeleteDayTasks,
   sbDeleteDistraction,
   sbDeleteTask,
   sbInsertPomodoro,
@@ -43,7 +45,6 @@ import {
   DailyReflection,
   DistractionEntry,
   NavTab,
-  OWNER_EMAIL,
   PomodoroSession,
   StudyTask,
   TaskCategory,
@@ -56,7 +57,6 @@ export function App() {
     'PRODUCTIVE'
   );
   const [user, setUser] = useState<User | null>(null);
-  const [authModalOpen, setAuthModalOpen] = useState(false);
   const [isOffline, setIsOffline] = useState(() =>
     typeof navigator !== 'undefined' ? !navigator.onLine : false
   );
@@ -369,6 +369,28 @@ export function App() {
     [runCloudOp]
   );
 
+  const handleClearDayTasks = useCallback(
+    (day: number) => {
+      void dbDeleteTasksForDay(day);
+      setState((prev) => {
+        if (!prev) return prev;
+        const nextState: AppState = {
+          ...prev,
+          tasksByDay: {
+            ...prev.tasksByDay,
+            [day]: [],
+          },
+        };
+        void runCloudOp(async (uid) => {
+          await sbDeleteDayTasks(uid, day);
+          await sbUpsertStudyHistoryDay(uid, nextState, day);
+        });
+        return nextState;
+      });
+    },
+    [runCloudOp]
+  );
+
   const handleToggleScheduleBlock = useCallback(
     (day: number, blockId: string) => {
       setState((prev) => {
@@ -612,10 +634,6 @@ export function App() {
     );
   }
 
-  const isFlexibleMode = Boolean(
-    user?.email && user.email.toLowerCase() !== OWNER_EMAIL
-  );
-
   return (
     <>
       <div className="crt-overlay" aria-hidden="true" />
@@ -626,16 +644,7 @@ export function App() {
         userEmail={user?.email}
         isOffline={isOffline}
         syncing={syncing}
-        onOpenAuth={() => setAuthModalOpen(true)}
-      />
-
-      <AuthModal
-        open={authModalOpen}
-        user={user}
-        syncing={syncing}
-        onClose={() => setAuthModalOpen(false)}
-        onPushLocalToCloud={handlePushLocalToCloud}
-        onPullCloudToLocal={handlePullCloudToLocal}
+        onOpenAuth={() => setActiveTab('ACCOUNT')}
       />
 
       <main className="app-shell">
@@ -691,13 +700,13 @@ export function App() {
         {activeTab === 'DAILY PLAN' && (
           <DailyPlan
             state={state}
-            isFlexibleMode={isFlexibleMode}
             onSelectDay={handleSelectDay}
             onSetStartDate={handleSetStartDate}
             onToggleTask={handleToggleTask}
             onUpdateTask={handleUpdateTask}
             onAddCustomTask={handleAddCustomTask}
             onDeleteTask={handleDeleteTask}
+            onClearDayTasks={handleClearDayTasks}
             onAddCategory={handleAddCategory}
             onExtendNextMonth={handleExtendNextMonth}
             onSaveReflection={handleSaveReflection}
@@ -728,6 +737,16 @@ export function App() {
             onExportBackup={handleExportBackup}
             onImportBackup={handleImportBackup}
             onResetAll={handleResetAll}
+          />
+        )}
+
+        {activeTab === 'ACCOUNT' && (
+          <AccountPage
+            user={user}
+            syncing={syncing}
+            onPushLocalToCloud={handlePushLocalToCloud}
+            onPullCloudToLocal={handlePullCloudToLocal}
+            onContinueToDashboard={() => setActiveTab('DASHBOARD')}
           />
         )}
       </main>

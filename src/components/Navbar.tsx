@@ -160,18 +160,24 @@ export const Navbar: React.FC<NavbarProps> = ({
             type="button"
             onClick={onOpenAuth}
             className={`brutal-btn ${
-              isOffline ? 'brutal-btn-coral' : userEmail ? 'brutal-btn-mint' : 'brutal-btn-ghost'
+              activeTab === 'ACCOUNT'
+                ? 'brutal-btn-active'
+                : isOffline
+                ? 'brutal-btn-coral'
+                : userEmail
+                ? 'brutal-btn-mint'
+                : 'brutal-btn-ghost'
             }`}
             style={{ padding: '6px 10px', fontSize: 17 }}
-            title={userEmail ? `Signed in as ${userEmail}` : 'Sign in for Supabase cloud sync'}
+            title={userEmail ? `Signed in as ${userEmail}` : 'Sign In / Sign Up'}
           >
             {isOffline
-              ? 'OFFLINE'
+              ? '[ OFFLINE ]'
               : syncing
-              ? 'SYNCING...'
+              ? '[ SYNCING... ]'
               : userEmail
-              ? 'CLOUD: ON'
-              : 'CLOUD: SIGN IN'}
+              ? '[ ACCOUNT / SIGN OUT ]'
+              : '[ SIGN IN ]'}
           </button>
         </div>
       </div>

@@ -4,7 +4,7 @@ export const DEFAULT_CATEGORIES: string[] = ['EXAMS', 'CYBERSECURITY', 'DSA', 'F
 
 export const OWNER_EMAIL = 'ankitadutta7706@gmail.com';
 
-export type NavTab = 'DASHBOARD' | 'DAILY PLAN' | 'ANALYTICS' | 'POMODORO' | 'HISTORY';
+export type NavTab = 'DASHBOARD' | 'DAILY PLAN' | 'ANALYTICS' | 'POMODORO' | 'HISTORY' | 'ACCOUNT';
 
 export type DistractionCategory =
   | 'Social Media'
