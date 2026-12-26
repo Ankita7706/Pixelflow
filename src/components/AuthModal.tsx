@@ -40,9 +40,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         if (error) throw error;
         setInfoMsg('Signed in! Syncing with Supabase...');
       } else {
-        const { error } = await supabase.auth.signUp({ email, password });
+        const { error } = await supabase.auth.signUp({
+          email,
+          password,
+          options: {
+            emailRedirectTo: window.location.origin,
+          },
+        });
         if (error) throw error;
-        setInfoMsg('Account created! Check your email if confirmation is enabled.');
+        setInfoMsg(
+          `Account created! Check your email for the confirmation link (redirects to ${window.location.origin}).`
+        );
       }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Authentication failed.');
@@ -229,6 +237,34 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             >
               {loading ? 'CONNECTING...' : mode === 'SIGNIN' ? 'SIGN IN & SYNC' : 'CREATE ACCOUNT'}
             </button>
+            {mode === 'SIGNIN' && email && (
+              <button
+                type="button"
+                className="brutal-btn brutal-btn-ghost"
+                disabled={loading}
+                onClick={async () => {
+                  if (!supabase) return;
+                  setLoading(true);
+                  setErrorMsg(null);
+                  setInfoMsg(null);
+                  try {
+                    const { error } = await supabase.auth.resend({
+                      type: 'signup',
+                      email,
+                      options: { emailRedirectTo: window.location.origin },
+                    });
+                    if (error) throw error;
+                    setInfoMsg(`Confirmation email resent to ${email}.`);
+                  } catch (err) {
+                    setErrorMsg(err instanceof Error ? err.message : 'Failed to resend email.');
+                  } finally {
+                    setLoading(false);
+                  }
+                }}
+              >
+                RESEND CONFIRMATION EMAIL
+              </button>
+            )}
           </form>
         )}
 

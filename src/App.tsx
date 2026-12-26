@@ -68,8 +68,17 @@ export function App() {
   const stateRef = useRef<AppState | null>(null);
   stateRef.current = state;
 
-  // Track online/offline status
+  // Track online/offline status & surface any auth redirect errors in URL hash
   useEffect(() => {
+    const hash = window.location.hash;
+    if (hash && hash.includes('error_description=')) {
+      const params = new URLSearchParams(hash.replace(/^#/, ''));
+      const desc = params.get('error_description');
+      if (desc) {
+        setSyncError(`Auth link error: ${desc.replace(/\+/g, ' ')}`);
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      }
+    }
     const handleOnline = () => setIsOffline(false);
     const handleOffline = () => setIsOffline(true);
     window.addEventListener('online', handleOnline);
