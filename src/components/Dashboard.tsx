@@ -26,6 +26,7 @@ interface DashboardProps {
   onToggleTask: (day: number, taskId: string) => void;
   onAddCustomTask: (day: number, title: string, category: TaskCategory, plannedMinutes: number) => void;
   onDeleteTask: (day: number, taskId: string) => void;
+  onAddCategory: (category: string) => void;
   onToggleScheduleBlock: (day: number, blockId: string) => void;
   onAddScheduleBlock: (startTime: string, endTime: string, label: string) => void;
   onDeleteScheduleBlock: (blockId: string) => void;
@@ -46,6 +47,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   onToggleTask,
   onAddCustomTask,
   onDeleteTask,
+  onAddCategory,
   onToggleScheduleBlock,
   onAddScheduleBlock,
   onDeleteScheduleBlock,
@@ -55,7 +57,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
 }) => {
   const categories = getAllCategories(state);
   const [newTaskTitle, setNewTaskTitle] = useState('');
-  const [newTaskCategory, setNewTaskCategory] = useState<TaskCategory>(categories[0] || 'GENERAL');
+  const [newTaskCategory, setNewTaskCategory] = useState<TaskCategory>(
+    categories.length > 0 ? categories[0] : '__NEW__'
+  );
+  const [newTaskCatInput, setNewTaskCatInput] = useState('');
   const [newTaskMinutes, setNewTaskMinutes] = useState(45);
 
   const [schedStart, setSchedStart] = useState('09:00');
@@ -492,10 +497,20 @@ export const Dashboard: React.FC<DashboardProps> = ({
             onSubmit={(e) => {
               e.preventDefault();
               if (!newTaskTitle.trim()) return;
+              let chosenCat = newTaskCategory;
+              if (newTaskCategory === '__NEW__' || categories.length === 0) {
+                const cleaned = newTaskCatInput.trim().toUpperCase();
+                chosenCat = cleaned || 'GENERAL';
+                if (cleaned && !categories.includes(cleaned)) {
+                  onAddCategory(cleaned);
+                }
+                setNewTaskCategory(chosenCat);
+                setNewTaskCatInput('');
+              }
               onAddCustomTask(
                 currentDay,
                 newTaskTitle.trim(),
-                newTaskCategory,
+                chosenCat,
                 Math.max(5, Number(newTaskMinutes) || 30)
               );
               setNewTaskTitle('');
@@ -514,7 +529,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
             <input
               type="text"
               className="brutal-input"
-              style={{ flex: 2, minWidth: 160 }}
+              style={{ flex: 2, minWidth: 150 }}
               placeholder="Add new task..."
               value={newTaskTitle}
               onChange={(e) => setNewTaskTitle(e.target.value)}
@@ -522,20 +537,33 @@ export const Dashboard: React.FC<DashboardProps> = ({
             />
             <select
               className="brutal-select"
-              style={{ width: 'auto', minWidth: 110 }}
-              value={categories.includes(newTaskCategory) ? newTaskCategory : categories[0] || 'GENERAL'}
+              style={{ width: 'auto', minWidth: 130 }}
+              value={
+                newTaskCategory === '__NEW__' || categories.length === 0
+                  ? '__NEW__'
+                  : categories.includes(newTaskCategory)
+                  ? newTaskCategory
+                  : categories[0]
+              }
               onChange={(e) => setNewTaskCategory(e.target.value)}
             >
-              {categories.length === 0 ? (
-                <option value="GENERAL">GENERAL</option>
-              ) : (
-                categories.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))
-              )}
+              {categories.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+              <option value="__NEW__">+ NEW CATEGORY...</option>
             </select>
+            {(newTaskCategory === '__NEW__' || categories.length === 0) && (
+              <input
+                type="text"
+                className="brutal-input"
+                style={{ width: 140 }}
+                placeholder="Category name..."
+                value={newTaskCatInput}
+                onChange={(e) => setNewTaskCatInput(e.target.value)}
+              />
+            )}
             <input
               type="number"
               min={5}

@@ -740,6 +740,7 @@ export function App() {
             onToggleTask={handleToggleTask}
             onAddCustomTask={handleAddCustomTask}
             onDeleteTask={handleDeleteTask}
+            onAddCategory={handleAddCategory}
             onToggleScheduleBlock={handleToggleScheduleBlock}
             onAddScheduleBlock={handleAddScheduleBlock}
             onDeleteScheduleBlock={handleDeleteScheduleBlock}

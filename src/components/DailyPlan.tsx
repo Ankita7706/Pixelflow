@@ -63,9 +63,11 @@ export const DailyPlan: React.FC<DailyPlanProps> = ({
   const [unfinishedOnly, setUnfinishedOnly] = useState(false);
 
   const [newTitle, setNewTitle] = useState('');
-  const [newCategory, setNewCategory] = useState<TaskCategory>(categories[0] || 'GENERAL');
-  const [newPlanned, setNewPlanned] = useState(45);
+  const [newCategory, setNewCategory] = useState<TaskCategory>(
+    categories.length > 0 ? categories[0] : '__NEW__'
+  );
   const [newCatInput, setNewCatInput] = useState('');
+  const [newPlanned, setNewPlanned] = useState(45);
 
   const reflection: DailyReflection = state.reflectionsByDay[day] || {
     day,
@@ -83,18 +85,19 @@ export const DailyPlan: React.FC<DailyPlanProps> = ({
   const handleAddTask = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTitle.trim()) return;
-    onAddCustomTask(day, newTitle.trim(), newCategory, Math.max(5, Number(newPlanned) || 30));
+    let chosenCat = newCategory;
+    if (newCategory === '__NEW__' || categories.length === 0) {
+      const cleaned = newCatInput.trim().toUpperCase();
+      chosenCat = cleaned || 'GENERAL';
+      if (cleaned && !categories.includes(cleaned)) {
+        onAddCategory(cleaned);
+      }
+      setNewCategory(chosenCat);
+      setNewCatInput('');
+    }
+    onAddCustomTask(day, newTitle.trim(), chosenCat, Math.max(5, Number(newPlanned) || 30));
     setNewTitle('');
     setNewPlanned(45);
-  };
-
-  const handleCreateCategory = (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleaned = newCatInput.trim().toUpperCase();
-    if (!cleaned) return;
-    onAddCategory(cleaned);
-    setNewCategory(cleaned);
-    setNewCatInput('');
   };
 
   return (
@@ -386,14 +389,14 @@ export const DailyPlan: React.FC<DailyPlanProps> = ({
         </table>
       </div>
 
-      {/* Add Custom Task (+ Add New Category for Flexible Mode) */}
+      {/* Add Task (with inline New Category option) */}
       <div className="brutal-card">
         <form onSubmit={handleAddTask}>
           <div className="font-pixel" style={{ fontSize: 11, marginBottom: 12 }}>
             + ADD TASK TO M{month} DAY {dayInMonth}
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'flex-end' }}>
-            <div style={{ flex: 2, minWidth: 220 }}>
+            <div style={{ flex: 2, minWidth: 200 }}>
               <label className="font-pixel" style={{ fontSize: 9, display: 'block', marginBottom: 4 }}>
                 TASK NAME
               </label>
@@ -406,27 +409,44 @@ export const DailyPlan: React.FC<DailyPlanProps> = ({
                 required
               />
             </div>
-            <div style={{ minWidth: 170 }}>
+            <div style={{ minWidth: 180 }}>
               <label className="font-pixel" style={{ fontSize: 9, display: 'block', marginBottom: 4 }}>
                 CATEGORY
               </label>
               <select
                 className="brutal-select"
-                value={categories.includes(newCategory) ? newCategory : categories[0] || 'GENERAL'}
-                onChange={(e) => setNewCategory(e.target.value as TaskCategory)}
+                value={
+                  newCategory === '__NEW__' || categories.length === 0
+                    ? '__NEW__'
+                    : categories.includes(newCategory)
+                    ? newCategory
+                    : categories[0]
+                }
+                onChange={(e) => setNewCategory(e.target.value)}
               >
-                {categories.length === 0 ? (
-                  <option value="GENERAL">GENERAL</option>
-                ) : (
-                  categories.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))
-                )}
+                {categories.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+                <option value="__NEW__">+ ADD NEW CATEGORY...</option>
               </select>
             </div>
-            <div style={{ width: 140 }}>
+            {(newCategory === '__NEW__' || categories.length === 0) && (
+              <div style={{ minWidth: 180 }}>
+                <label className="font-pixel" style={{ fontSize: 9, display: 'block', marginBottom: 4 }}>
+                  NEW CATEGORY NAME
+                </label>
+                <input
+                  type="text"
+                  className="brutal-input"
+                  placeholder="e.g. DSA, EXAMS"
+                  value={newCatInput}
+                  onChange={(e) => setNewCatInput(e.target.value)}
+                />
+              </div>
+            )}
+            <div style={{ width: 130 }}>
               <label className="font-pixel" style={{ fontSize: 9, display: 'block', marginBottom: 4 }}>
                 PLANNED (MIN)
               </label>
@@ -444,36 +464,6 @@ export const DailyPlan: React.FC<DailyPlanProps> = ({
               ADD TASK
             </button>
           </div>
-        </form>
-
-        <form
-          onSubmit={handleCreateCategory}
-          style={{
-            marginTop: 14,
-            paddingTop: 14,
-            borderTop: '2px dashed var(--ink)',
-            display: 'flex',
-            flexWrap: 'wrap',
-            gap: 10,
-            alignItems: 'flex-end',
-          }}
-        >
-          <div style={{ minWidth: 220, flex: 1, maxWidth: 320 }}>
-            <label className="font-pixel" style={{ fontSize: 9, display: 'block', marginBottom: 4 }}>
-              + ADD NEW CATEGORY
-            </label>
-            <input
-              type="text"
-              className="brutal-input"
-              placeholder="e.g. SYSTEM DESIGN, ML, PROJECT"
-              value={newCatInput}
-              onChange={(e) => setNewCatInput(e.target.value)}
-            />
-          </div>
-          <button type="submit" className="brutal-btn brutal-btn-peach">
-            <PixelPlusIcon size={16} />
-            ADD CATEGORY
-          </button>
         </form>
       </div>
 
