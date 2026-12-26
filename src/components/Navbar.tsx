@@ -6,11 +6,23 @@ interface NavbarProps {
   activeTab: NavTab;
   onSelectTab: (tab: NavTab) => void;
   systemStatus: 'PRODUCTIVE' | 'FOCUSING' | 'ON BREAK';
+  userEmail?: string | null;
+  isOffline: boolean;
+  syncing: boolean;
+  onOpenAuth: () => void;
 }
 
 const NAV_ITEMS: NavTab[] = ['DASHBOARD', 'DAILY PLAN', 'ANALYTICS', 'POMODORO', 'HISTORY'];
 
-export const Navbar: React.FC<NavbarProps> = ({ activeTab, onSelectTab, systemStatus }) => {
+export const Navbar: React.FC<NavbarProps> = ({
+  activeTab,
+  onSelectTab,
+  systemStatus,
+  userEmail,
+  isOffline,
+  syncing,
+  onOpenAuth,
+}) => {
   const [now, setNow] = useState(() => new Date());
 
   useEffect(() => {
@@ -144,6 +156,23 @@ export const Navbar: React.FC<NavbarProps> = ({ activeTab, onSelectTab, systemSt
           >
             SYSTEM STATUS: {systemStatus}
           </div>
+          <button
+            type="button"
+            onClick={onOpenAuth}
+            className={`brutal-btn ${
+              isOffline ? 'brutal-btn-coral' : userEmail ? 'brutal-btn-mint' : 'brutal-btn-ghost'
+            }`}
+            style={{ padding: '6px 10px', fontSize: 17 }}
+            title={userEmail ? `Signed in as ${userEmail}` : 'Sign in for Supabase cloud sync'}
+          >
+            {isOffline
+              ? 'OFFLINE'
+              : syncing
+              ? 'SYNCING...'
+              : userEmail
+              ? 'CLOUD: ON'
+              : 'CLOUD: SIGN IN'}
+          </button>
         </div>
       </div>
     </header>

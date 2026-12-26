@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { User } from '@supabase/supabase-js';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Analytics } from './components/Analytics';
+import { AuthModal } from './components/AuthModal';
 import { DailyPlan } from './components/DailyPlan';
 import { Dashboard } from './components/Dashboard';
 import { History } from './components/History';
@@ -21,6 +23,22 @@ import {
   loadAppStateFromDb,
 } from './db/pixelflowDb';
 import {
+  fetchSupabaseState,
+  pushFullStateToSupabase,
+  sbDeleteDistraction,
+  sbDeleteTask,
+  sbInsertPomodoro,
+  sbUpsertDistraction,
+  sbUpsertMilestone,
+  sbUpsertReflection,
+  sbUpsertScheduleBlock,
+  sbUpsertSettings,
+  sbUpsertStudyHistoryDay,
+  sbUpsertTask,
+  syncOrMigrateOnLogin,
+} from './db/supabaseSync';
+import { supabase } from './lib/supabase';
+import {
   AppState,
   DailyReflection,
   DistractionEntry,
@@ -36,51 +54,179 @@ export function App() {
   const [systemStatus, setSystemStatus] = useState<'PRODUCTIVE' | 'FOCUSING' | 'ON BREAK'>(
     'PRODUCTIVE'
   );
+  const [user, setUser] = useState<User | null>(null);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [isOffline, setIsOffline] = useState(() =>
+    typeof navigator !== 'undefined' ? !navigator.onLine : false
+  );
+  const [syncing, setSyncing] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
 
+  const userRef = useRef<User | null>(null);
+  userRef.current = user;
+
+  const stateRef = useRef<AppState | null>(null);
+  stateRef.current = state;
+
+  // Track online/offline status
   useEffect(() => {
-    let active = true;
-    loadAppStateFromDb().then((loaded) => {
-      if (active) setState(loaded);
-    });
+    const handleOnline = () => setIsOffline(false);
+    const handleOffline = () => setIsOffline(true);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
     return () => {
-      active = false;
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
     };
   }, []);
 
-  const handleSelectDay = useCallback((day: number) => {
-    const clamped = Math.max(1, Math.min(30, day));
-    void dbSetMeta('selectedDay', clamped);
-    setState((prev) => (prev ? { ...prev, selectedDay: clamped } : prev));
-  }, []);
+  // Load IndexedDB immediately, then bind Supabase auth & cloud sync
+  useEffect(() => {
+    let active = true;
 
-  const handleSetStartDate = useCallback((iso: string) => {
-    void dbSetMeta('planStartDate', iso);
-    setState((prev) => (prev ? { ...prev, planStartDate: iso } : prev));
-  }, []);
+    async function init() {
+      const localState = await loadAppStateFromDb();
+      if (!active) return;
+      setState(localState);
 
-  const handleToggleTask = useCallback((day: number, taskId: string) => {
-    setState((prev) => {
-      if (!prev) return prev;
-      const list = prev.tasksByDay[day] || [];
-      let changedTask: StudyTask | null = null;
-      const updated = list.map((t) => {
-        if (t.id !== taskId) return t;
-        const nextCompleted = !t.completed;
-        changedTask = {
-          ...t,
-          completed: nextCompleted,
-          actualMinutes:
-            nextCompleted && t.actualMinutes === 0 ? t.plannedMinutes : t.actualMinutes,
-        };
-        return changedTask;
-      });
-      if (changedTask) void dbPutTask(changedTask);
-      return {
-        ...prev,
-        tasksByDay: { ...prev.tasksByDay, [day]: updated },
+      if (!supabase) return;
+
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+
+      if (!active) return;
+      if (session?.user) {
+        setUser(session.user);
+        if (navigator.onLine) {
+          setSyncing(true);
+          try {
+            const { state: synced } = await syncOrMigrateOnLogin(session.user.id, localState);
+            if (active) setState(synced);
+          } catch (err) {
+            if (active) {
+              setSyncError(err instanceof Error ? err.message : 'Cloud sync failed (using local IndexedDB).');
+            }
+          } finally {
+            if (active) setSyncing(false);
+          }
+        }
+      }
+    }
+
+    void init();
+
+    if (!supabase) {
+      return () => {
+        active = false;
       };
+    }
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange(async (_event, session) => {
+      if (!active) return;
+      const nextUser = session?.user ?? null;
+      setUser(nextUser);
+      if (nextUser && navigator.onLine) {
+        setSyncing(true);
+        setSyncError(null);
+        try {
+          const currentLocal = stateRef.current ?? (await loadAppStateFromDb());
+          const { state: synced } = await syncOrMigrateOnLogin(nextUser.id, currentLocal);
+          if (active) setState(synced);
+        } catch (err) {
+          if (active) {
+            setSyncError(err instanceof Error ? err.message : 'Cloud sync failed.');
+          }
+        } finally {
+          if (active) setSyncing(false);
+        }
+      }
     });
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
   }, []);
+
+  const runCloudOp = useCallback(async (op: (uid: string) => Promise<void>) => {
+    const uid = userRef.current?.id;
+    if (!uid || !supabase || !navigator.onLine) return;
+    try {
+      setSyncError(null);
+      await op(uid);
+    } catch (err) {
+      setSyncError(
+        err instanceof Error
+          ? `Cloud save warning: ${err.message} (saved locally in IndexedDB)`
+          : 'Cloud save failed (saved locally in IndexedDB)'
+      );
+    }
+  }, []);
+
+  const handleSelectDay = useCallback(
+    (day: number) => {
+      const clamped = Math.max(1, Math.min(30, day));
+      void dbSetMeta('selectedDay', clamped);
+      setState((prev) => {
+        if (!prev) return prev;
+        const next = { ...prev, selectedDay: clamped };
+        void runCloudOp((uid) => sbUpsertSettings(uid, next));
+        return next;
+      });
+    },
+    [runCloudOp]
+  );
+
+  const handleSetStartDate = useCallback(
+    (iso: string) => {
+      void dbSetMeta('planStartDate', iso);
+      setState((prev) => {
+        if (!prev) return prev;
+        const next = { ...prev, planStartDate: iso };
+        void runCloudOp((uid) => sbUpsertSettings(uid, next));
+        return next;
+      });
+    },
+    [runCloudOp]
+  );
+
+  const handleToggleTask = useCallback(
+    (day: number, taskId: string) => {
+      setState((prev) => {
+        if (!prev) return prev;
+        const list = prev.tasksByDay[day] || [];
+        let changedTask: StudyTask | null = null;
+        const updated = list.map((t) => {
+          if (t.id !== taskId) return t;
+          const nextCompleted = !t.completed;
+          changedTask = {
+            ...t,
+            completed: nextCompleted,
+            actualMinutes:
+              nextCompleted && t.actualMinutes === 0 ? t.plannedMinutes : t.actualMinutes,
+          };
+          return changedTask;
+        });
+        const nextState: AppState = {
+          ...prev,
+          tasksByDay: { ...prev.tasksByDay, [day]: updated },
+        };
+        if (changedTask) {
+          const taskToSave = changedTask;
+          void dbPutTask(taskToSave);
+          void runCloudOp(async (uid) => {
+            await sbUpsertTask(uid, taskToSave);
+            await sbUpsertStudyHistoryDay(uid, nextState, day);
+          });
+        }
+        return nextState;
+      });
+    },
+    [runCloudOp]
+  );
 
   const handleUpdateTask = useCallback(
     (day: number, taskId: string, patch: Partial<StudyTask>) => {
@@ -93,14 +239,22 @@ export function App() {
           changedTask = { ...t, ...patch };
           return changedTask;
         });
-        if (changedTask) void dbPutTask(changedTask);
-        return {
+        const nextState: AppState = {
           ...prev,
           tasksByDay: { ...prev.tasksByDay, [day]: updated },
         };
+        if (changedTask) {
+          const taskToSave = changedTask;
+          void dbPutTask(taskToSave);
+          void runCloudOp(async (uid) => {
+            await sbUpsertTask(uid, taskToSave);
+            await sbUpsertStudyHistoryDay(uid, nextState, day);
+          });
+        }
+        return nextState;
       });
     },
-    []
+    [runCloudOp]
   );
 
   const handleAddCustomTask = useCallback(
@@ -117,72 +271,93 @@ export function App() {
         isCustom: true,
       };
       void dbPutTask(newTask);
-      setState((prev) =>
-        prev
-          ? {
-              ...prev,
-              tasksByDay: {
-                ...prev.tasksByDay,
-                [day]: [...(prev.tasksByDay[day] || []), newTask],
-              },
-            }
-          : prev
-      );
+      setState((prev) => {
+        if (!prev) return prev;
+        const nextState: AppState = {
+          ...prev,
+          tasksByDay: {
+            ...prev.tasksByDay,
+            [day]: [...(prev.tasksByDay[day] || []), newTask],
+          },
+        };
+        void runCloudOp(async (uid) => {
+          await sbUpsertTask(uid, newTask);
+          await sbUpsertStudyHistoryDay(uid, nextState, day);
+        });
+        return nextState;
+      });
     },
-    []
+    [runCloudOp]
   );
 
-  const handleDeleteTask = useCallback((day: number, taskId: string) => {
-    void dbDeleteTask(taskId);
-    setState((prev) =>
-      prev
-        ? {
-            ...prev,
-            tasksByDay: {
-              ...prev.tasksByDay,
-              [day]: (prev.tasksByDay[day] || []).filter((t) => t.id !== taskId),
-            },
-          }
-        : prev
-    );
-  }, []);
+  const handleDeleteTask = useCallback(
+    (day: number, taskId: string) => {
+      void dbDeleteTask(taskId);
+      setState((prev) => {
+        if (!prev) return prev;
+        const nextState: AppState = {
+          ...prev,
+          tasksByDay: {
+            ...prev.tasksByDay,
+            [day]: (prev.tasksByDay[day] || []).filter((t) => t.id !== taskId),
+          },
+        };
+        void runCloudOp(async (uid) => {
+          await sbDeleteTask(uid, taskId);
+          await sbUpsertStudyHistoryDay(uid, nextState, day);
+        });
+        return nextState;
+      });
+    },
+    [runCloudOp]
+  );
 
-  const handleToggleScheduleBlock = useCallback((day: number, blockId: string) => {
-    setState((prev) => {
-      if (!prev) return prev;
-      const dayMap = prev.scheduleDoneByDay[day] || {};
-      const nextDone = !dayMap[blockId];
-      void dbPutScheduleBlock(day, blockId, nextDone);
-      return {
-        ...prev,
-        scheduleDoneByDay: {
-          ...prev.scheduleDoneByDay,
-          [day]: { ...dayMap, [blockId]: nextDone },
-        },
-      };
-    });
-  }, []);
+  const handleToggleScheduleBlock = useCallback(
+    (day: number, blockId: string) => {
+      setState((prev) => {
+        if (!prev) return prev;
+        const dayMap = prev.scheduleDoneByDay[day] || {};
+        const nextDone = !dayMap[blockId];
+        void dbPutScheduleBlock(day, blockId, nextDone);
+        void runCloudOp((uid) => sbUpsertScheduleBlock(uid, day, blockId, nextDone));
+        return {
+          ...prev,
+          scheduleDoneByDay: {
+            ...prev.scheduleDoneByDay,
+            [day]: { ...dayMap, [blockId]: nextDone },
+          },
+        };
+      });
+    },
+    [runCloudOp]
+  );
 
   const handleToggleExamMode = useCallback(() => {
     setState((prev) => {
       if (!prev) return prev;
       const nextMode = !prev.examMode;
       void dbSetMeta('examMode', nextMode);
-      return { ...prev, examMode: nextMode };
+      const next = { ...prev, examMode: nextMode };
+      void runCloudOp((uid) => sbUpsertSettings(uid, next));
+      return next;
     });
-  }, []);
+  }, [runCloudOp]);
 
-  const handleSaveReflection = useCallback((day: number, reflection: DailyReflection) => {
-    void dbPutReflection(reflection);
-    setState((prev) =>
-      prev
-        ? {
-            ...prev,
-            reflectionsByDay: { ...prev.reflectionsByDay, [day]: reflection },
-          }
-        : prev
-    );
-  }, []);
+  const handleSaveReflection = useCallback(
+    (day: number, reflection: DailyReflection) => {
+      void dbPutReflection(reflection);
+      void runCloudOp((uid) => sbUpsertReflection(uid, reflection));
+      setState((prev) =>
+        prev
+          ? {
+              ...prev,
+              reflectionsByDay: { ...prev.reflectionsByDay, [day]: reflection },
+            }
+          : prev
+      );
+    },
+    [runCloudOp]
+  );
 
   const handleAddDistraction = useCallback(
     (entry: Omit<DistractionEntry, 'id' | 'createdAt'>) => {
@@ -192,44 +367,64 @@ export function App() {
         createdAt: new Date().toISOString(),
       };
       void dbPutDistraction(full);
-      setState((prev) =>
-        prev
-          ? {
-              ...prev,
-              distractions: [full, ...prev.distractions],
-            }
-          : prev
-      );
+      setState((prev) => {
+        if (!prev) return prev;
+        const nextState: AppState = {
+          ...prev,
+          distractions: [full, ...prev.distractions],
+        };
+        void runCloudOp(async (uid) => {
+          await sbUpsertDistraction(uid, full);
+          await sbUpsertStudyHistoryDay(uid, nextState, full.day);
+        });
+        return nextState;
+      });
     },
-    []
+    [runCloudOp]
   );
 
   const handleUpdateDistraction = useCallback(
     (id: string, patch: Partial<DistractionEntry>) => {
       void dbUpdateDistraction(id, patch);
-      setState((prev) =>
-        prev
-          ? {
-              ...prev,
-              distractions: prev.distractions.map((d) => (d.id === id ? { ...d, ...patch } : d)),
-            }
-          : prev
-      );
+      setState((prev) => {
+        if (!prev) return prev;
+        const existing = prev.distractions.find((d) => d.id === id);
+        const updatedEntry = existing ? { ...existing, ...patch } : null;
+        const nextDistractions = prev.distractions.map((d) =>
+          d.id === id && updatedEntry ? updatedEntry : d
+        );
+        const nextState: AppState = { ...prev, distractions: nextDistractions };
+        if (updatedEntry) {
+          void runCloudOp(async (uid) => {
+            await sbUpsertDistraction(uid, updatedEntry);
+            await sbUpsertStudyHistoryDay(uid, nextState, updatedEntry.day);
+          });
+        }
+        return nextState;
+      });
     },
-    []
+    [runCloudOp]
   );
 
-  const handleDeleteDistraction = useCallback((id: string) => {
-    void dbDeleteDistraction(id);
-    setState((prev) =>
-      prev
-        ? {
-            ...prev,
-            distractions: prev.distractions.filter((d) => d.id !== id),
-          }
-        : prev
-    );
-  }, []);
+  const handleDeleteDistraction = useCallback(
+    (id: string) => {
+      void dbDeleteDistraction(id);
+      setState((prev) => {
+        if (!prev) return prev;
+        const target = prev.distractions.find((d) => d.id === id);
+        const nextState: AppState = {
+          ...prev,
+          distractions: prev.distractions.filter((d) => d.id !== id),
+        };
+        void runCloudOp(async (uid) => {
+          await sbDeleteDistraction(uid, id);
+          if (target) await sbUpsertStudyHistoryDay(uid, nextState, target.day);
+        });
+        return nextState;
+      });
+    },
+    [runCloudOp]
+  );
 
   const handleLogPomodoro = useCallback(
     (day: number, category: TaskCategory, durationMinutes: number, taskTitle?: string) => {
@@ -242,30 +437,38 @@ export function App() {
         completedAt: new Date().toISOString(),
       };
       void dbPutPomodoroSession(session);
-      setState((prev) =>
-        prev
-          ? {
-              ...prev,
-              pomodoroSessions: [session, ...prev.pomodoroSessions],
-            }
-          : prev
-      );
+      setState((prev) => {
+        if (!prev) return prev;
+        const nextState: AppState = {
+          ...prev,
+          pomodoroSessions: [session, ...prev.pomodoroSessions],
+        };
+        void runCloudOp(async (uid) => {
+          await sbInsertPomodoro(uid, session);
+          await sbUpsertStudyHistoryDay(uid, nextState, day);
+        });
+        return nextState;
+      });
     },
-    []
+    [runCloudOp]
   );
 
-  const handleToggleMilestone = useCallback((id: string) => {
-    setState((prev) => {
-      if (!prev) return prev;
-      const updated = prev.milestones.map((m) => {
-        if (m.id !== id) return m;
-        const next = { ...m, completed: !m.completed };
-        void dbPutMilestone(next);
-        return next;
+  const handleToggleMilestone = useCallback(
+    (id: string) => {
+      setState((prev) => {
+        if (!prev) return prev;
+        const updated = prev.milestones.map((m) => {
+          if (m.id !== id) return m;
+          const next = { ...m, completed: !m.completed };
+          void dbPutMilestone(next);
+          void runCloudOp((uid) => sbUpsertMilestone(uid, next));
+          return next;
+        });
+        return { ...prev, milestones: updated };
       });
-      return { ...prev, milestones: updated };
-    });
-  }, []);
+    },
+    [runCloudOp]
+  );
 
   const handleExportBackup = useCallback(async () => {
     const latest = await loadAppStateFromDb();
@@ -284,21 +487,51 @@ export function App() {
     URL.revokeObjectURL(url);
   }, []);
 
-  const handleImportBackup = useCallback(async (file: File) => {
-    const text = await file.text();
-    const parsed = JSON.parse(text) as { data?: AppState } & Partial<AppState>;
-    const candidate = parsed.data ?? (parsed as AppState);
-    if (!candidate || typeof candidate !== 'object' || !candidate.tasksByDay) {
-      throw new Error('Missing tasksByDay in backup JSON');
-    }
-    await dbReplaceAllState(candidate);
-    const reloaded = await loadAppStateFromDb();
-    setState(reloaded);
-  }, []);
+  const handleImportBackup = useCallback(
+    async (file: File) => {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as { data?: AppState } & Partial<AppState>;
+      const candidate = parsed.data ?? (parsed as AppState);
+      if (!candidate || typeof candidate !== 'object' || !candidate.tasksByDay) {
+        throw new Error('Missing tasksByDay in backup JSON');
+      }
+      await dbReplaceAllState(candidate);
+      const reloaded = await loadAppStateFromDb();
+      setState(reloaded);
+      await runCloudOp((uid) => pushFullStateToSupabase(uid, reloaded));
+    },
+    [runCloudOp]
+  );
 
   const handleResetAll = useCallback(async () => {
     const fresh = await dbResetToPdfPlan();
     setState(fresh);
+    await runCloudOp((uid) => pushFullStateToSupabase(uid, fresh));
+  }, [runCloudOp]);
+
+  const handlePushLocalToCloud = useCallback(async () => {
+    if (!userRef.current) return;
+    setSyncing(true);
+    try {
+      const local = await loadAppStateFromDb();
+      await pushFullStateToSupabase(userRef.current.id, local);
+    } finally {
+      setSyncing(false);
+    }
+  }, []);
+
+  const handlePullCloudToLocal = useCallback(async () => {
+    if (!userRef.current) return;
+    setSyncing(true);
+    try {
+      const cloud = await fetchSupabaseState(userRef.current.id);
+      if (cloud) {
+        await dbReplaceAllState(cloud);
+        setState(cloud);
+      }
+    } finally {
+      setSyncing(false);
+    }
   }, []);
 
   if (!state) {
@@ -314,7 +547,7 @@ export function App() {
               marginTop: 40,
             }}
           >
-            &gt; MOUNTING INDEXEDDB (PixelFlowDB)... RESTORING SESSION
+            &gt; MOUNTING INDEXEDDB &amp; SUPABASE SYNC... RESTORING SESSION
             <span className="cursor-blink">_</span>
           </div>
         </main>
@@ -329,9 +562,60 @@ export function App() {
         activeTab={activeTab}
         onSelectTab={setActiveTab}
         systemStatus={systemStatus}
+        userEmail={user?.email}
+        isOffline={isOffline}
+        syncing={syncing}
+        onOpenAuth={() => setAuthModalOpen(true)}
+      />
+
+      <AuthModal
+        open={authModalOpen}
+        user={user}
+        syncing={syncing}
+        onClose={() => setAuthModalOpen(false)}
+        onPushLocalToCloud={handlePushLocalToCloud}
+        onPullCloudToLocal={handlePullCloudToLocal}
       />
 
       <main className="app-shell">
+        {isOffline && (
+          <div
+            className="brutal-panel"
+            style={{
+              padding: '8px 12px',
+              marginBottom: 14,
+              background: 'var(--accent-peach)',
+            }}
+          >
+            OFFLINE MODE: Changes are saved locally in IndexedDB.
+          </div>
+        )}
+
+        {syncError && (
+          <div
+            className="brutal-panel"
+            style={{
+              padding: '8px 12px',
+              marginBottom: 14,
+              background: 'var(--shadow-coral)',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 10,
+            }}
+          >
+            <span>{syncError}</span>
+            <button
+              type="button"
+              className="brutal-btn brutal-btn-ghost"
+              style={{ padding: '2px 8px' }}
+              onClick={() => setSyncError(null)}
+            >
+              DISMISS
+            </button>
+          </div>
+        )}
+
         {activeTab === 'DASHBOARD' && (
           <Dashboard
             state={state}
