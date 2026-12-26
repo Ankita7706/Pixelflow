@@ -39,17 +39,25 @@ export const AccountPage: React.FC<AccountPageProps> = ({
           onContinueToDashboard();
         }, 600);
       } else {
-        const { error } = await supabase.auth.signUp({
+        const { data, error } = await supabase.auth.signUp({
           email,
           password,
-          options: {
-            emailRedirectTo: window.location.origin,
-          },
         });
         if (error) throw error;
-        setInfoMsg(
-          `Account created! Check your email for the confirmation link (redirects to ${window.location.origin}).`
-        );
+        if (data.session) {
+          setInfoMsg('Account created! Redirecting to dashboard...');
+          setTimeout(() => {
+            onContinueToDashboard();
+          }, 500);
+        } else {
+          // Attempt immediate sign-in if session wasn't returned
+          const { error: signInErr } = await supabase.auth.signInWithPassword({ email, password });
+          if (signInErr) throw signInErr;
+          setInfoMsg('Account created! Redirecting to dashboard...');
+          setTimeout(() => {
+            onContinueToDashboard();
+          }, 500);
+        }
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Authentication failed.';
@@ -222,35 +230,6 @@ export const AccountPage: React.FC<AccountPageProps> = ({
             <button type="submit" className="brutal-btn brutal-btn-mint" disabled={loading}>
               {loading ? 'CONNECTING...' : mode === 'SIGNIN' ? 'SIGN IN & SYNC' : 'CREATE ACCOUNT'}
             </button>
-
-            {mode === 'SIGNIN' && email && (
-              <button
-                type="button"
-                className="brutal-btn brutal-btn-ghost"
-                disabled={loading}
-                onClick={async () => {
-                  if (!supabase) return;
-                  setLoading(true);
-                  setErrorMsg(null);
-                  setInfoMsg(null);
-                  try {
-                    const { error } = await supabase.auth.resend({
-                      type: 'signup',
-                      email,
-                      options: { emailRedirectTo: window.location.origin },
-                    });
-                    if (error) throw error;
-                    setInfoMsg(`Confirmation email resent to ${email}.`);
-                  } catch (err) {
-                    setErrorMsg(err instanceof Error ? err.message : 'Failed to resend email.');
-                  } finally {
-                    setLoading(false);
-                  }
-                }}
-              >
-                RESEND CONFIRMATION EMAIL
-              </button>
-            )}
 
             <button
               type="button"
