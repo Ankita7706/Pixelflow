@@ -5,6 +5,7 @@ import {
   calculateStreak,
   formatMinutes,
   formatReadableDate,
+  getAllCategories,
   getCalendarDateForDay,
   getDayCompletion,
   getDayForToday,
@@ -17,11 +18,15 @@ import {
   PixelChartIcon,
   PixelCheckBoxIcon,
   PixelClockIcon,
+  PixelPlusIcon,
+  PixelTrashIcon,
 } from './PixelIcons';
 
 interface DashboardProps {
   state: AppState;
   onToggleTask: (day: number, taskId: string) => void;
+  onAddCustomTask: (day: number, title: string, category: TaskCategory, plannedMinutes: number) => void;
+  onDeleteTask: (day: number, taskId: string) => void;
   onToggleScheduleBlock: (day: number, blockId: string) => void;
   onToggleExamMode: () => void;
   onNavigate: (tab: NavTab) => void;
@@ -38,11 +43,17 @@ const SUBJECT_META: { cat: TaskCategory; color: string }[] = [
 export const Dashboard: React.FC<DashboardProps> = ({
   state,
   onToggleTask,
+  onAddCustomTask,
+  onDeleteTask,
   onToggleScheduleBlock,
   onToggleExamMode,
   onNavigate,
   onSelectDay,
 }) => {
+  const categories = getAllCategories(state);
+  const [newTaskTitle, setNewTaskTitle] = useState('');
+  const [newTaskCategory, setNewTaskCategory] = useState<TaskCategory>(categories[0] || 'EXAMS');
+  const [newTaskMinutes, setNewTaskMinutes] = useState(45);
   const [nowMinutes, setNowMinutes] = useState(() => {
     const d = new Date();
     return d.getHours() * 60 + d.getMinutes();
@@ -339,41 +350,119 @@ export const Dashboard: React.FC<DashboardProps> = ({
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {todayTasks.map((task) => (
-              <div
-                key={task.id}
-                onClick={() => onToggleTask(currentDay, task.id)}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 10,
-                  padding: '10px',
-                  border: '3px solid var(--ink)',
-                  backgroundColor: task.completed ? 'var(--accent-mint)' : 'var(--bg-white)',
-                  boxShadow: '4px 4px 0 var(--ink)',
-                  cursor: 'pointer',
-                }}
-              >
-                <PixelCheckBoxIcon size={22} checked={task.completed} />
-                <div style={{ flex: 1 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, marginBottom: 3 }}>
-                    <span className={`cat-badge cat-${task.category}`}>{task.category}</span>
-                    <span style={{ fontSize: 17, color: 'var(--ink-muted)' }}>
-                      {task.plannedMinutes}m
-                    </span>
+            {todayTasks.length === 0 ? (
+              <div className="brutal-panel" style={{ padding: 14, textAlign: 'center' }}>
+                No tasks for Day {dayInMonth} yet. Add your first task below!
+              </div>
+            ) : (
+              todayTasks.map((task) => (
+                <div
+                  key={task.id}
+                  onClick={() => onToggleTask(currentDay, task.id)}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 10,
+                    padding: '10px',
+                    border: '3px solid var(--ink)',
+                    backgroundColor: task.completed ? 'var(--accent-mint)' : 'var(--bg-white)',
+                    boxShadow: '4px 4px 0 var(--ink)',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <PixelCheckBoxIcon size={22} checked={task.completed} />
+                  <div style={{ flex: 1 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, marginBottom: 3 }}>
+                      <span className={`cat-badge cat-${task.category}`}>{task.category}</span>
+                      <span style={{ fontSize: 17, color: 'var(--ink-muted)' }}>
+                        {task.plannedMinutes}m
+                      </span>
+                    </div>
+                    <div
+                      style={{
+                        fontSize: 20,
+                        textDecoration: task.completed ? 'line-through' : 'none',
+                      }}
+                    >
+                      {task.title}
+                    </div>
                   </div>
-                  <div
-                    style={{
-                      fontSize: 20,
-                      textDecoration: task.completed ? 'line-through' : 'none',
+                  <button
+                    type="button"
+                    className="brutal-btn brutal-btn-coral"
+                    style={{ padding: '4px 8px' }}
+                    title="Delete task"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onDeleteTask(currentDay, task.id);
                     }}
                   >
-                    {task.title}
-                  </div>
+                    <PixelTrashIcon size={16} />
+                  </button>
                 </div>
-              </div>
-            ))}
+              ))
+            )}
           </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!newTaskTitle.trim()) return;
+              onAddCustomTask(
+                currentDay,
+                newTaskTitle.trim(),
+                newTaskCategory,
+                Math.max(5, Number(newTaskMinutes) || 30)
+              );
+              setNewTaskTitle('');
+              setNewTaskMinutes(45);
+            }}
+            style={{
+              marginTop: 14,
+              paddingTop: 12,
+              borderTop: '2px dashed var(--ink)',
+              display: 'flex',
+              flexWrap: 'wrap',
+              gap: 8,
+              alignItems: 'center',
+            }}
+          >
+            <input
+              type="text"
+              className="brutal-input"
+              style={{ flex: 2, minWidth: 160 }}
+              placeholder="Add new task..."
+              value={newTaskTitle}
+              onChange={(e) => setNewTaskTitle(e.target.value)}
+              required
+            />
+            <select
+              className="brutal-select"
+              style={{ width: 'auto', minWidth: 110 }}
+              value={newTaskCategory}
+              onChange={(e) => setNewTaskCategory(e.target.value)}
+            >
+              {categories.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+            <input
+              type="number"
+              min={5}
+              max={480}
+              className="brutal-input"
+              style={{ width: 76 }}
+              value={newTaskMinutes}
+              onChange={(e) => setNewTaskMinutes(Number(e.target.value))}
+              title="Planned minutes"
+            />
+            <button type="submit" className="brutal-btn brutal-btn-mint" style={{ padding: '7px 12px' }}>
+              <PixelPlusIcon size={16} />
+              ADD
+            </button>
+          </form>
         </div>
       </section>
     </div>

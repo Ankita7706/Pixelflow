@@ -1,5 +1,5 @@
 import Dexie, { Table } from 'dexie';
-import { buildInitialTasksByDay, INITIAL_MILESTONES } from '../data/studyPlan';
+import { INITIAL_MILESTONES } from '../data/studyPlan';
 import {
   AppState,
   DailyReflection,
@@ -8,7 +8,7 @@ import {
   PomodoroSession,
   StudyTask,
 } from '../types';
-import { getTodayISO } from '../utils/storage';
+import { createDefaultState, getTodayISO } from '../utils/storage';
 
 interface MetaRow {
   key: string;
@@ -94,7 +94,7 @@ export async function loadAppStateFromDb(): Promise<AppState> {
 
     const initialTasks = seedState
       ? flattenTasks(seedState.tasksByDay)
-      : flattenTasks(buildInitialTasksByDay());
+      : flattenTasks(createDefaultState().tasksByDay);
     const initialMilestones =
       seedState && Array.isArray(seedState.milestones) && seedState.milestones.length > 0
         ? seedState.milestones
@@ -326,19 +326,7 @@ export async function dbReplaceAllState(state: AppState): Promise<void> {
 }
 
 export async function dbResetToPdfPlan(): Promise<AppState> {
-  const fresh: AppState = {
-    planStartDate: getTodayISO(),
-    selectedDay: 1,
-    currentMonth: 1,
-    examMode: false,
-    customCategories: [],
-    tasksByDay: buildInitialTasksByDay(),
-    scheduleDoneByDay: {},
-    reflectionsByDay: {},
-    distractions: [],
-    pomodoroSessions: [],
-    milestones: INITIAL_MILESTONES,
-  };
+  const fresh = createDefaultState();
   await dbReplaceAllState(fresh);
   return fresh;
 }

@@ -697,6 +697,8 @@ export function App() {
           <Dashboard
             state={state}
             onToggleTask={handleToggleTask}
+            onAddCustomTask={handleAddCustomTask}
+            onDeleteTask={handleDeleteTask}
             onToggleScheduleBlock={handleToggleScheduleBlock}
             onToggleExamMode={handleToggleExamMode}
             onNavigate={setActiveTab}

@@ -1,4 +1,4 @@
-import { buildInitialTasksByDay, INITIAL_MILESTONES } from '../data/studyPlan';
+import { INITIAL_MILESTONES } from '../data/studyPlan';
 import { AppState, DEFAULT_CATEGORIES, StudyTask } from '../types';
 
 const STORAGE_KEY = 'pixelflow_flask_v1_state';
@@ -28,13 +28,17 @@ export function getAllCategories(state: AppState): string[] {
 }
 
 export function createDefaultState(): AppState {
+  const tasksByDay: Record<number, StudyTask[]> = {};
+  for (let d = 1; d <= 30; d++) {
+    tasksByDay[d] = [];
+  }
   return {
     planStartDate: getTodayISO(),
     selectedDay: 1,
     currentMonth: 1,
     examMode: false,
     customCategories: [],
-    tasksByDay: buildInitialTasksByDay(),
+    tasksByDay,
     scheduleDoneByDay: {},
     reflectionsByDay: {},
     distractions: [],
