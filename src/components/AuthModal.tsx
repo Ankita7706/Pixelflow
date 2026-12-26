@@ -39,6 +39,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         const { error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) throw error;
         setInfoMsg('Signed in! Syncing with Supabase...');
+        setTimeout(() => {
+          onClose();
+        }, 700);
       } else {
         const { error } = await supabase.auth.signUp({
           email,

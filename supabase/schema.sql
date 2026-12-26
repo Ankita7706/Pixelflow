@@ -149,3 +149,16 @@ create policy "study_history_own_all" on public.study_history
   for all to authenticated
   using ((select auth.uid()) = user_id)
   with check ((select auth.uid()) = user_id);
+
+-- Grant Data API access to authenticated users (RLS still enforces row ownership)
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on table
+  public.user_settings,
+  public.daily_tasks,
+  public.schedule_blocks,
+  public.distraction_logs,
+  public.pomodoro_sessions,
+  public.daily_reflections,
+  public.milestones,
+  public.study_history
+to authenticated;
