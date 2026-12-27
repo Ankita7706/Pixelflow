@@ -6,6 +6,7 @@ interface NavbarProps {
   activeTab: NavTab;
   onSelectTab: (tab: NavTab) => void;
   systemStatus: 'PRODUCTIVE' | 'FOCUSING' | 'ON BREAK';
+  timerText?: string | null;
   userEmail?: string | null;
   isOffline: boolean;
   syncing: boolean;
@@ -18,6 +19,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   activeTab,
   onSelectTab,
   systemStatus,
+  timerText,
   userEmail,
   isOffline,
   syncing,
@@ -155,6 +157,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             className="font-pixel"
           >
             SYSTEM STATUS: {systemStatus}
+            {timerText ? ` (${timerText})` : ''}
           </div>
           <button
             type="button"

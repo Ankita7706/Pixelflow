@@ -6,7 +6,8 @@ import { DailyPlan } from './components/DailyPlan';
 import { Dashboard } from './components/Dashboard';
 import { History } from './components/History';
 import { Navbar } from './components/Navbar';
-import { PomodoroTimer } from './components/PomodoroTimer';
+import { PomodoroTimer, TimerMode, TimerPreset } from './components/PomodoroTimer';
+import { lofiAudio, playRetroBeep } from './utils/lofiAudio';
 import {
   dbDeleteDistraction,
   dbDeleteTask,
@@ -53,9 +54,23 @@ import {
 export function App() {
   const [state, setState] = useState<AppState | null>(null);
   const [activeTab, setActiveTab] = useState<NavTab>('DASHBOARD');
-  const [systemStatus, setSystemStatus] = useState<'PRODUCTIVE' | 'FOCUSING' | 'ON BREAK'>(
-    'PRODUCTIVE'
-  );
+
+  // Persistent Pomodoro state (runs across all tabs)
+  const [pomoPreset, setPomoPreset] = useState<TimerPreset>('25/5');
+  const [pomoMode, setPomoMode] = useState<TimerMode>('WORK');
+  const [pomoSecondsLeft, setPomoSecondsLeft] = useState(25 * 60);
+  const [pomoRunning, setPomoRunning] = useState(false);
+  const [pomoSoundEnabled, setPomoSoundEnabled] = useState(true);
+  const [pomoLofiEnabled, setPomoLofiEnabled] = useState(true);
+  const [pomoCategory, setPomoCategory] = useState<TaskCategory>('GENERAL');
+  const [pomoTaskTitle, setPomoTaskTitle] = useState('');
+  const pomoEndTimeRef = useRef<number | null>(null);
+
+  const systemStatus: 'PRODUCTIVE' | 'FOCUSING' | 'ON BREAK' = !pomoRunning
+    ? 'PRODUCTIVE'
+    : pomoMode === 'WORK'
+    ? 'FOCUSING'
+    : 'ON BREAK';
   const [user, setUser] = useState<User | null>(null);
   const [isOffline, setIsOffline] = useState(() =>
     typeof navigator !== 'undefined' ? !navigator.onLine : false
@@ -580,6 +595,120 @@ export function App() {
     [runCloudOp]
   );
 
+  const getPomoDurationMinutes = useCallback((m: TimerMode, p: TimerPreset) => {
+    if (m === 'WORK') return p === '50/10' ? 50 : 25;
+    if (m === 'SHORT_BREAK') return p === '50/10' ? 10 : 5;
+    return 15;
+  }, []);
+
+  // Lofi background sound synced with timer running + lofiEnabled
+  useEffect(() => {
+    if (pomoRunning && pomoLofiEnabled) {
+      lofiAudio.start();
+    } else {
+      lofiAudio.stop();
+    }
+  }, [pomoRunning, pomoLofiEnabled]);
+
+  // Persistent background countdown across all tabs using wall-clock timestamp
+  useEffect(() => {
+    if (!pomoRunning) {
+      pomoEndTimeRef.current = null;
+      return;
+    }
+    if (!pomoEndTimeRef.current) {
+      pomoEndTimeRef.current = Date.now() + pomoSecondsLeft * 1000;
+    }
+    const id = window.setInterval(() => {
+      if (!pomoEndTimeRef.current) return;
+      const remaining = Math.max(0, Math.ceil((pomoEndTimeRef.current - Date.now()) / 1000));
+      setPomoSecondsLeft(remaining);
+      if (remaining <= 0) {
+        window.clearInterval(id);
+        pomoEndTimeRef.current = null;
+        setPomoRunning(false);
+        if (pomoSoundEnabled) playRetroBeep();
+        if (pomoMode === 'WORK') {
+          const day = stateRef.current?.selectedDay || 1;
+          handleLogPomodoro(
+            day,
+            pomoCategory,
+            getPomoDurationMinutes('WORK', pomoPreset),
+            pomoTaskTitle || undefined
+          );
+        }
+      }
+    }, 500);
+    return () => window.clearInterval(id);
+  }, [
+    pomoRunning,
+    pomoMode,
+    pomoPreset,
+    pomoCategory,
+    pomoTaskTitle,
+    pomoSoundEnabled,
+    getPomoDurationMinutes,
+    handleLogPomodoro,
+  ]);
+
+  const handleSelectPomoPreset = useCallback(
+    (newPreset: TimerPreset) => {
+      setPomoRunning(false);
+      pomoEndTimeRef.current = null;
+      setPomoPreset(newPreset);
+      setPomoSecondsLeft(getPomoDurationMinutes(pomoMode, newPreset) * 60);
+    },
+    [pomoMode, getPomoDurationMinutes]
+  );
+
+  const handleSwitchPomoMode = useCallback(
+    (newMode: TimerMode) => {
+      setPomoRunning(false);
+      pomoEndTimeRef.current = null;
+      setPomoMode(newMode);
+      setPomoSecondsLeft(getPomoDurationMinutes(newMode, pomoPreset) * 60);
+    },
+    [pomoPreset, getPomoDurationMinutes]
+  );
+
+  const handleTogglePomoRunning = useCallback(() => {
+    setPomoRunning((prev) => {
+      const next = !prev;
+      if (next) {
+        pomoEndTimeRef.current = Date.now() + pomoSecondsLeft * 1000;
+      } else {
+        pomoEndTimeRef.current = null;
+      }
+      return next;
+    });
+  }, [pomoSecondsLeft]);
+
+  const handleResetPomo = useCallback(() => {
+    setPomoRunning(false);
+    pomoEndTimeRef.current = null;
+    setPomoSecondsLeft(getPomoDurationMinutes(pomoMode, pomoPreset) * 60);
+  }, [pomoMode, pomoPreset, getPomoDurationMinutes]);
+
+  const handleLogAndNextPomo = useCallback(() => {
+    if (pomoMode === 'WORK') {
+      const totalMins = getPomoDurationMinutes('WORK', pomoPreset);
+      const elapsed = Math.max(1, totalMins - Math.floor(pomoSecondsLeft / 60));
+      handleLogPomodoro(stateRef.current?.selectedDay || 1, pomoCategory, elapsed, pomoTaskTitle || undefined);
+      handleSwitchPomoMode('SHORT_BREAK');
+    } else {
+      handleSwitchPomoMode('WORK');
+    }
+  }, [
+    pomoMode,
+    pomoPreset,
+    pomoSecondsLeft,
+    pomoCategory,
+    pomoTaskTitle,
+    getPomoDurationMinutes,
+    handleLogPomodoro,
+    handleSwitchPomoMode,
+  ]);
+
   const handleToggleMilestone = useCallback(
     (id: string) => {
       setState((prev) => {
@@ -689,6 +818,13 @@ export function App() {
         activeTab={activeTab}
         onSelectTab={setActiveTab}
         systemStatus={systemStatus}
+        timerText={
+          pomoRunning
+            ? `${String(Math.floor(pomoSecondsLeft / 60)).padStart(2, '0')}:${String(
+                pomoSecondsLeft % 60
+              ).padStart(2, '0')}`
+            : null
+        }
         userEmail={user?.email}
         isOffline={isOffline}
         syncing={syncing}
@@ -776,8 +912,24 @@ export function App() {
         {activeTab === 'POMODORO' && (
           <PomodoroTimer
             state={state}
-            onLogSession={handleLogPomodoro}
-            onStatusChange={setSystemStatus}
+            preset={pomoPreset}
+            mode={pomoMode}
+            secondsLeft={pomoSecondsLeft}
+            running={pomoRunning}
+            soundEnabled={pomoSoundEnabled}
+            lofiEnabled={pomoLofiEnabled}
+            category={pomoCategory}
+            taskTitle={pomoTaskTitle}
+            onSelectPreset={handleSelectPomoPreset}
+            onSwitchMode={handleSwitchPomoMode}
+            onToggleRunning={handleTogglePomoRunning}
+            onReset={handleResetPomo}
+            onLogAndNext={handleLogAndNextPomo}
+            onToggleSound={() => setPomoSoundEnabled((s) => !s)}
+            onToggleLofi={() => setPomoLofiEnabled((l) => !l)}
+            onChangeCategory={setPomoCategory}
+            onChangeTaskTitle={setPomoTaskTitle}
+            onAddCategory={handleAddCategory}
           />
         )}
 

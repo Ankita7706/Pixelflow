@@ -1,109 +1,76 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { AppState, TaskCategory } from '../types';
 import { formatMinutes, getAllCategories } from '../utils/storage';
-import { PixelClockIcon } from './PixelIcons';
+import { PixelClockIcon, PixelPlusIcon } from './PixelIcons';
 
-type TimerMode = 'WORK' | 'SHORT_BREAK' | 'LONG_BREAK';
+export type TimerMode = 'WORK' | 'SHORT_BREAK' | 'LONG_BREAK';
+export type TimerPreset = '25/5' | '50/10';
 
 interface PomodoroTimerProps {
   state: AppState;
-  onLogSession: (day: number, category: TaskCategory, durationMinutes: number, taskTitle?: string) => void;
-  onStatusChange: (status: 'PRODUCTIVE' | 'FOCUSING' | 'ON BREAK') => void;
-}
-
-function playRetroBeep() {
-  try {
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const notes = [523.25, 659.25, 783.99];
-    notes.forEach((freq, idx) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'square';
-      osc.frequency.value = freq;
-      gain.gain.setValueAtTime(0.08, ctx.currentTime + idx * 0.14);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + idx * 0.14 + 0.12);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(ctx.currentTime + idx * 0.14);
-      osc.stop(ctx.currentTime + idx * 0.14 + 0.13);
-    });
-  } catch {
-    // Ignore audio errors
-  }
+  preset: TimerPreset;
+  mode: TimerMode;
+  secondsLeft: number;
+  running: boolean;
+  soundEnabled: boolean;
+  lofiEnabled: boolean;
+  category: TaskCategory;
+  taskTitle: string;
+  onSelectPreset: (preset: TimerPreset) => void;
+  onSwitchMode: (mode: TimerMode) => void;
+  onToggleRunning: () => void;
+  onReset: () => void;
+  onLogAndNext: () => void;
+  onToggleSound: () => void;
+  onToggleLofi: () => void;
+  onChangeCategory: (category: TaskCategory) => void;
+  onChangeTaskTitle: (title: string) => void;
+  onAddCategory: (category: string) => void;
 }
 
 export const PomodoroTimer: React.FC<PomodoroTimerProps> = ({
   state,
-  onLogSession,
-  onStatusChange,
+  preset,
+  mode,
+  secondsLeft,
+  running,
+  soundEnabled,
+  lofiEnabled,
+  category,
+  taskTitle,
+  onSelectPreset,
+  onSwitchMode,
+  onToggleRunning,
+  onReset,
+  onLogAndNext,
+  onToggleSound,
+  onToggleLofi,
+  onChangeCategory,
+  onChangeTaskTitle,
+  onAddCategory,
 }) => {
-  const [preset, setPreset] = useState<'25/5' | '50/10'>('25/5');
-  const [mode, setMode] = useState<TimerMode>('WORK');
-  const [secondsLeft, setSecondsLeft] = useState(25 * 60);
-  const [running, setRunning] = useState(false);
-  const [soundEnabled, setSoundEnabled] = useState(true);
-  const [category, setCategory] = useState<TaskCategory>('GENERAL');
-  const [taskTitle, setTaskTitle] = useState('');
-
   const day = state.selectedDay || 1;
   const todayTasks = state.tasksByDay[day] || [];
   const categories = getAllCategories(state);
-  const selectableCategories = categories.length > 0 ? categories : ['GENERAL'];
 
-  const getDurationForMode = (m: TimerMode, p: '25/5' | '50/10') => {
-    if (m === 'WORK') return p === '50/10' ? 50 : 25;
-    if (m === 'SHORT_BREAK') return p === '50/10' ? 10 : 5;
-    return 15;
-  };
-
-  const completedRef = useRef(false);
-
-  useEffect(() => {
-    if (!running) {
-      onStatusChange('PRODUCTIVE');
-    } else if (mode === 'WORK') {
-      onStatusChange('FOCUSING');
-    } else {
-      onStatusChange('ON BREAK');
-    }
-  }, [running, mode, onStatusChange]);
-
-  useEffect(() => {
-    if (!running) return;
-    completedRef.current = false;
-    const id = setInterval(() => {
-      setSecondsLeft((prev) => {
-        if (prev <= 1) {
-          clearInterval(id);
-          setRunning(false);
-          if (!completedRef.current) {
-            completedRef.current = true;
-            if (soundEnabled) playRetroBeep();
-            if (mode === 'WORK') {
-              onLogSession(day, category, getDurationForMode('WORK', preset), taskTitle || undefined);
-            }
-          }
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => clearInterval(id);
-  }, [running, mode, day, category, preset, taskTitle, soundEnabled, onLogSession]);
-
-  const switchMode = (newMode: TimerMode, newPreset = preset) => {
-    setRunning(false);
-    setMode(newMode);
-    setSecondsLeft(getDurationForMode(newMode, newPreset) * 60);
-  };
+  const [addingNewCat, setAddingNewCat] = useState(categories.length === 0);
+  const [newCatName, setNewCatName] = useState('');
 
   const mm = String(Math.floor(secondsLeft / 60)).padStart(2, '0');
   const ss = String(secondsLeft % 60).padStart(2, '0');
 
   const todaySessions = state.pomodoroSessions.filter((s) => s.day === day);
   const totalPomoMinutes = todaySessions.reduce((s, p) => s + p.durationMinutes, 0);
+
+  const handleAddCatSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = newCatName.trim().toUpperCase();
+    if (!cleaned) return;
+    onAddCategory(cleaned);
+    onChangeCategory(cleaned);
+    setNewCatName('');
+    setAddingNewCat(false);
+  };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
@@ -127,20 +94,14 @@ export const PomodoroTimer: React.FC<PomodoroTimerProps> = ({
             <button
               type="button"
               className={`brutal-btn ${preset === '25/5' ? 'brutal-btn-active' : 'brutal-btn-ghost'}`}
-              onClick={() => {
-                setPreset('25/5');
-                switchMode(mode, '25/5');
-              }}
+              onClick={() => onSelectPreset('25/5')}
             >
               25 / 5 CLASSIC
             </button>
             <button
               type="button"
               className={`brutal-btn ${preset === '50/10' ? 'brutal-btn-active' : 'brutal-btn-ghost'}`}
-              onClick={() => {
-                setPreset('50/10');
-                switchMode(mode, '50/10');
-              }}
+              onClick={() => onSelectPreset('50/10')}
             >
               50 / 10 DEEP BLOCK
             </button>
@@ -157,7 +118,7 @@ export const PomodoroTimer: React.FC<PomodoroTimerProps> = ({
                 key={m}
                 type="button"
                 className={`brutal-btn ${mode === m ? 'brutal-btn-active' : 'brutal-btn-ghost'}`}
-                onClick={() => switchMode(m)}
+                onClick={() => onSwitchMode(m)}
               >
                 {m.replace('_', ' ')}
               </button>
@@ -180,45 +141,30 @@ export const PomodoroTimer: React.FC<PomodoroTimerProps> = ({
             </div>
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'center', gap: 12, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', justifyContent: 'center', gap: 10, flexWrap: 'wrap' }}>
             <button
               type="button"
               className="brutal-btn brutal-btn-mint"
-              onClick={() => setRunning((r) => !r)}
-              style={{ minWidth: 130 }}
+              onClick={onToggleRunning}
+              style={{ minWidth: 120 }}
             >
               {running ? 'PAUSE' : 'START'}
             </button>
-            <button
-              type="button"
-              className="brutal-btn brutal-btn-ghost"
-              onClick={() => switchMode(mode)}
-            >
+            <button type="button" className="brutal-btn brutal-btn-ghost" onClick={onReset}>
               RESET
             </button>
-            <button
-              type="button"
-              className="brutal-btn brutal-btn-peach"
-              onClick={() => {
-                if (mode === 'WORK') {
-                  const elapsed = Math.max(
-                    1,
-                    getDurationForMode('WORK', preset) - Math.floor(secondsLeft / 60)
-                  );
-                  onLogSession(day, category, elapsed, taskTitle || undefined);
-                  switchMode('SHORT_BREAK');
-                } else {
-                  switchMode('WORK');
-                }
-              }}
-            >
+            <button type="button" className="brutal-btn brutal-btn-peach" onClick={onLogAndNext}>
               LOG &amp; NEXT
             </button>
             <button
               type="button"
-              className="brutal-btn brutal-btn-ghost"
-              onClick={() => setSoundEnabled((s) => !s)}
+              className={`brutal-btn ${lofiEnabled ? 'brutal-btn-mint' : 'brutal-btn-coral'}`}
+              onClick={onToggleLofi}
+              title="Toggle Lofi ambient background music"
             >
+              LOFI: {lofiEnabled ? 'ON' : 'OFF'}
+            </button>
+            <button type="button" className="brutal-btn brutal-btn-ghost" onClick={onToggleSound}>
               SFX: {soundEnabled ? 'ON' : 'OFF'}
             </button>
           </div>
@@ -237,15 +183,48 @@ export const PomodoroTimer: React.FC<PomodoroTimerProps> = ({
               </label>
               <select
                 className="brutal-select"
-                value={selectableCategories.includes(category) ? category : selectableCategories[0]}
-                onChange={(e) => setCategory(e.target.value as TaskCategory)}
+                value={
+                  addingNewCat || categories.length === 0
+                    ? '__NEW__'
+                    : categories.includes(category)
+                    ? category
+                    : categories[0]
+                }
+                onChange={(e) => {
+                  if (e.target.value === '__NEW__') {
+                    setAddingNewCat(true);
+                  } else {
+                    setAddingNewCat(false);
+                    onChangeCategory(e.target.value);
+                  }
+                }}
               >
-                {selectableCategories.map((c) => (
+                {categories.map((c) => (
                   <option key={c} value={c}>
                     {c}
                   </option>
                 ))}
+                <option value="__NEW__">+ ADD NEW CATEGORY...</option>
               </select>
+
+              {(addingNewCat || categories.length === 0) && (
+                <form
+                  onSubmit={handleAddCatSubmit}
+                  style={{ display: 'flex', gap: 8, marginTop: 8 }}
+                >
+                  <input
+                    type="text"
+                    className="brutal-input"
+                    placeholder="New category name..."
+                    value={newCatName}
+                    onChange={(e) => setNewCatName(e.target.value)}
+                  />
+                  <button type="submit" className="brutal-btn brutal-btn-peach">
+                    <PixelPlusIcon size={16} />
+                    ADD
+                  </button>
+                </form>
+              )}
             </div>
 
             <div>
@@ -255,7 +234,7 @@ export const PomodoroTimer: React.FC<PomodoroTimerProps> = ({
               <select
                 className="brutal-select"
                 value={taskTitle}
-                onChange={(e) => setTaskTitle(e.target.value)}
+                onChange={(e) => onChangeTaskTitle(e.target.value)}
               >
                 <option value="">-- General {category} focus --</option>
                 {todayTasks.map((t) => (
